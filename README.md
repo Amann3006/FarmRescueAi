@@ -1,0 +1,380 @@
+<div align="center">
+
+# 🌱 FarmRescue AI
+
+### **Save the Harvest. Connect the Market. Empower Farmers.**
+
+*Smart Agricultural Stock Rescue & Competitive Bulk Auction Marketplace*
+
+[![Python](https://img.shields.io/badge/Python-3.12%2B-14532D?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Django](https://img.shields.io/badge/Django-6.0%20%2B%20DRF-16A34A?style=for-the-badge&logo=django&logoColor=white)](https://www.djangoproject.com/)
+[![React](https://img.shields.io/badge/React-18%20%2B%20TypeScript-0F172A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-14532D?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-16A34A?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Channels](https://img.shields.io/badge/Django_Channels-WebSockets-A3E635?style=for-the-badge&logoColor=17251C)](https://channels.readthedocs.io/)
+
+<br />
+
+<img src="frontend/public/images/hero-harvest.jpg" alt="FarmRescue AI — Fresh harvested Indian produce prepared for direct bulk auction dispatch" width="100%" />
+
+<br />
+
+**Don't Let Your Harvest Become a Loss.**  
+Connecting Indian farmers directly with food processors, wholesalers, retailers, exporters, and FPOs through **AI spoilage-urgency triage**, **mandi-referenced pricing**, **smart buyer matching**, and **atomic real-time auctions**.
+
+[Features](#-key-features) • [Visual Tour](#-visual-showcase) • [Architecture](#-system-architecture) • [macOS Setup](#-setup--run-guide-macos) • [Windows Setup](#-setup--run-guide-windows) • [Demo Accounts](#-demo-credentials) • [API & Tests](#-testing--api-docs)
+
+</div>
+
+---
+
+## 📋 Table of Contents
+
+1. [Problem Statement & Vision](#-problem-statement--vision)
+2. [Visual Showcase](#-visual-showcase)
+3. [Key Features by Role](#-key-features-by-role)
+4. [System Architecture](#-system-architecture)
+5. [AI Honesty & Market Data Policy](#-ai-honesty--market-data-policy)
+6. [Technology Stack](#-technology-stack)
+7. [Project Structure](#-project-structure)
+8. [Setup & Run Guide (macOS)](#-setup--run-guide-macos)
+9. [Setup & Run Guide (Windows)](#-setup--run-guide-windows)
+10. [Demo Credentials](#-demo-credentials)
+11. [Testing & API Docs](#-testing--api-docs)
+12. [Security Highlights](#-security-highlights)
+13. [Detailed Documentation](#-detailed-documentation)
+
+---
+
+## 🎯 Problem Statement & Vision
+
+Post-harvest spoilage and distress selling cost Indian farmers billions annually—not because bulk demand is missing, but because growers lack rapid urgency assessment, transparent mandi price benchmarks, and direct access to industrial and wholesale buyers.
+
+**FarmRescue AI** solves this end-to-end:
+1. Farmers list harvested produce with grade, storage conditions, and photos.
+2. The backend **AI Stock Rescue Engine** evaluates perishability and assigns a transparent urgency tier (`Low`, `Moderate`, `High`, `Critical`).
+3. The **Smart Price Advisor** compares asking prices against mandi benchmarks.
+4. The **Smart Matching Engine** ranks compatible bulk buyers by crop, volume, grade, distance, and price.
+5. Buyers compete in **live, row-locked auctions** over WebSockets (with automatic HTTP polling fallback).
+6. Farmers accept the best eligible offer to generate a single verified **Transaction & Delivery** ledger tracking gross sale, transport deductions, and net earnings.
+
+---
+
+## 🖼️ Visual Showcase
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="frontend/public/images/crops-crates.jpg" alt="Graded Produce Crates" width="100%" />
+      <br />
+      <strong>Graded Farm-Gate Stock Lots</strong><br />
+      <sub>Tomatoes, onions, mangoes, and green chilies tagged with quality grade, storage conditions, and AI urgency priority.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="frontend/public/images/mandi-logistics.jpg" alt="Cold Chain & Bulk Dispatch" width="100%" />
+      <br />
+      <strong>Verified Bulk Dispatch &amp; Logistics</strong><br />
+      <sub>Direct farm-to-processor pickup scheduling with transport expense tracking and milestone status updates.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## ✨ Key Features by Role
+
+| Role | Capabilities |
+| :--- | :--- |
+| **🌾 Farmer** | • Register with farm & storage profiles (`Farm` CRUD)<br>• Create/edit stock lots with multi-unit conversion (`kg`, `quintal`, `ton`, `crate`) and validated image uploads<br>• Run AI spoilage-urgency scoring & view mandi price guidance<br>• Inspect ranked Smart Buyer Matches with match scores & reasons<br>• Launch auctions, review immutable bid ledgers, close early, and accept winning bids<br>• Track gross vs. net earnings (after transport/other expenses) & update delivery milestones |
+| **🏭 Bulk Buyer** | • Register as Food Processor, Wholesaler, Retailer, HoReCa, Exporter, or FPO<br>• Define active `BuyerRequirement` profiles (crop, volume range, grade, ceiling price)<br>• Search & filter marketplace by crop, district, grade, urgency tier, and price<br>• View personalized AI-matched stock recommendations<br>• Place real-time competitive bids, track leading/outbid alerts, and confirm deliveries |
+| **🛡️ Admin** | • Platform analytics dashboard (GMV, rescued volume kg, estimated fee, crop & urgency charts)<br>• Suspend or reinstate suspicious user accounts<br>• Flag/moderate suspicious listings and audit live auctions & transactions<br>• Full Django Admin interface at `/admin/` |
+
+---
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart LR
+    subgraph Client["Frontend (React 18 + TypeScript + Vite)"]
+        UI["Role Portals: Farmer / Buyer / Admin"]
+        TQ["TanStack Query + Axios JWT"]
+        WSClient["WebSocket + 5s Polling Fallback"]
+    end
+
+    subgraph Backend["Backend (Django 6 + DRF + Daphne ASGI)"]
+        Auth["Accounts & JWT RBAC"]
+        Stock["Stock & Marketplace"]
+        AI["AI Rescue & Price Engine"]
+        Auction["Atomic Auctions (select_for_update)"]
+        Txn["Transactions, Logistics & Notifications"]
+    end
+
+    subgraph Data["Data & External Adapters"]
+        PG[("PostgreSQL 16 (17 Models)")]
+        Gemini["Google Gemini API\n(or Rule-Based Fallback)"]
+        Mandi["Agmarknet / e-NAM Adapter\n(or Sample Reference Data)"]
+    end
+
+    UI --> TQ --> Auth & Stock & AI & Auction & Txn
+    UI <--> WSClient <--> Auction
+    Auth & Stock & Auction & Txn --> PG
+    AI --> Gemini
+    AI --> Mandi
+```
+
+### Real-Time Atomic Bidding Flow
+
+```mermaid
+sequenceDiagram
+    participant B as Buyer Client
+    participant API as Django AuctionViewSet
+    participant DB as PostgreSQL (Row Lock)
+    participant WS as Channels / Polling
+    participant F as Farmer Client
+
+    B->>API: POST /api/auctions/{id}/bid/ (amount_per_kg)
+    API->>DB: BEGIN ATOMIC + SELECT FOR UPDATE (Auction)
+    API->>API: Validate status=LIVE, window, increment, buyer role
+    API->>DB: Insert immutable Bid + update highest bid + notify Farmer & outbid Buyer
+    DB-->>API: COMMIT
+    API-->>WS: Broadcast new_bid event
+    WS-->>F: Live bid ledger & notification update
+```
+
+---
+
+## 🤝 AI Honesty & Market Data Policy
+
+FarmRescue AI strictly avoids fabricated data or black-box claims:
+- **AI Engine (`GEMINI_API_KEY`):** Calls Google Gemini on the backend only (never exposed to the browser). When `GEMINI_API_KEY` is not set or unreachable, the system uses a clearly labelled **`Rule-Based Heuristic Fallback`** (`analysis_source="rule_based_fallback"`, `is_ai_generated=false`) and never fabricates exact remaining shelf-life hours from incomplete telemetry.
+- **Mandi Prices (`AGMARKNET_API_KEY`):** Uses a `MarketDataProvider` abstraction. When live Agmarknet/e-NAM credentials are unavailable, reference benchmarks are explicitly tagged **`is_sample_data=true`** with source name and timestamp.
+- **Logistics Tracking:** Tracks verified dispatch status milestones (`Bid Accepted` → `Pickup Scheduled` → `In Transit` → `Delivered` → `Completed`) without claiming live GPS telemetry.
+
+---
+
+## 🛠️ Technology Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React 18, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query, Axios, React Hook Form, Zod, Recharts, Lucide React, Framer Motion, Sonner, Vitest |
+| **Backend** | Python 3.12+ (tested on 3.14), Django 6, Django REST Framework, SimpleJWT, Django Filter, drf-spectacular (Swagger/OpenAPI), Channels, Daphne, Pillow, Pytest |
+| **Database** | PostgreSQL 16 (17 normalized models with `DecimalField` precision and `OneToOne` transaction safeguards) |
+| **AI & Adapters** | `google-genai` (Google Gemini API), Agmarknet adapter, OpenWeatherMap optional adapter |
+
+---
+
+## 📁 Project Structure
+
+```text
+FarmRescue/
+├── backend/
+│   ├── config/                 # Django settings, ASGI/WSGI, URLs, pagination
+│   ├── apps/
+│   │   ├── accounts/           # Custom User, JWT auth, role permissions
+│   │   ├── farmers/            # FarmerProfile & Farm management
+│   │   ├── buyers/             # BuyerProfile & BuyerRequirement management
+│   │   ├── stock/              # CropCategory, StockListing, StockImage + upload validation
+│   │   ├── ai_engine/          # StockAnalysis, MarketPrice, Gemini + fallback & Agmarknet adapter
+│   │   ├── marketplace/        # BuyerMatch scoring engine & discovery APIs
+│   │   ├── auctions/           # Atomic Auction & Bid ledger + WebSocket consumer
+│   │   ├── transactions/       # Transaction & Delivery milestone tracking
+│   │   ├── notifications/      # In-app notification center
+│   │   └── dashboard/          # Farmer/Buyer/Admin analytics, moderation & seed_demo command
+│   ├── manage.py
+│   ├── pytest.ini
+│   └── requirements.txt
+├── frontend/
+│   ├── public/images/          # Custom editorial agricultural imagery
+│   ├── src/
+│   │   ├── components/         # Reusable UI primitives, AppShell, Navbar, Footer, ProtectedRoute
+│   │   ├── context/            # AuthContext (JWT session & refresh)
+│   │   ├── lib/                # Currency, date, countdown & class utilities
+│   │   ├── pages/              # Public, Auth, Farmer, Buyer, Admin, Marketplace, Auction pages
+│   │   ├── services/           # Axios client with automatic JWT refresh
+│   │   └── types/              # Shared TypeScript domain interfaces
+│   ├── package.json
+│   └── vite.config.ts
+├── docs/                       # architecture.md, database.md, api.md, setup.md
+├── .env.example
+└── README.md
+```
+
+---
+
+## 🍎 Setup & Run Guide (macOS)
+
+### Prerequisites
+- **Python 3.12+** (`python3 --version`)
+- **Node.js 20+ & npm** (`node --version && npm --version`)
+- **PostgreSQL 16** (`brew install postgresql@16`)
+
+### 1. Clone & Configure Environment
+```bash
+git clone <your-repo-url> FarmRescue
+cd FarmRescue
+
+cp .env.example .env
+cp .env.example backend/.env
+```
+Create `frontend/.env`:
+```bash
+cat <<'EOF' > frontend/.env
+VITE_API_BASE_URL=http://localhost:8000/api
+VITE_WS_BASE_URL=ws://localhost:8000/ws
+EOF
+```
+
+### 2. Initialize & Start PostgreSQL (Dedicated Local Cluster on Port `5433`)
+*(Avoids colliding with any existing Postgres instance on port `5432`.)*
+```bash
+initdb -D .pgdata -U farmrescue --auth=trust
+pg_ctl -D .pgdata -l .pgdata/postgres.log -o "-p 5433 -k /tmp" start
+createdb -h 127.0.0.1 -p 5433 -U farmrescue farmrescue
+```
+> **Note:** When returning to the project after a reboot, start PostgreSQL again with:
+> `pg_ctl -D .pgdata -l .pgdata/postgres.log -o "-p 5433 -k /tmp" start`
+
+### 3. Backend Setup, Migrations & Seed Data
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+python manage.py migrate
+python manage.py seed_demo
+```
+Start the ASGI server (supports both HTTP REST and WebSockets):
+```bash
+daphne -b 127.0.0.1 -p 8000 config.asgi:application
+```
+
+### 4. Frontend Setup (New Terminal)
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open **`http://127.0.0.1:5173`** in your browser.
+
+---
+
+## 🪟 Setup & Run Guide (Windows)
+
+### Prerequisites
+- **Python 3.12+** from [python.org](https://www.python.org/downloads/) *(check **"Add Python to PATH"** during installation)*
+- **Node.js 20+ LTS** from [nodejs.org](https://nodejs.org/)
+- **PostgreSQL 16** from [postgresql.org/download/windows](https://www.postgresql.org/download/windows/) *(note your `postgres` superuser password during setup)*
+
+### 1. Clone & Configure Environment (PowerShell)
+```powershell
+git clone <your-repo-url> FarmRescue
+cd FarmRescue
+
+Copy-Item .env.example .env
+Copy-Item .env.example backend\.env
+```
+Create `frontend\.env`:
+```powershell
+@"
+VITE_API_BASE_URL=http://localhost:8000/api
+VITE_WS_BASE_URL=ws://localhost:8000/ws
+"@ | Out-File -Encoding utf8 frontend\.env
+```
+
+### 2. Create PostgreSQL Database (Windows)
+Open **Command Prompt** or **PowerShell** (ensure `C:\Program Files\PostgreSQL\16\bin` is in your `PATH`), then create the `farmrescue` role and database:
+```powershell
+psql -U postgres -c "CREATE USER farmrescue WITH PASSWORD 'farmrescue_dev_pass';"
+psql -U postgres -c "CREATE DATABASE farmrescue OWNER farmrescue;"
+```
+Update `DB_PORT=5432` in `backend\.env` (Windows PostgreSQL defaults to port `5432`):
+```powershell
+(Get-Content backend\.env) -replace 'DB_PORT=5433', 'DB_PORT=5432' | Set-Content backend\.env
+```
+
+### 3. Backend Setup, Migrations & Seed Data (PowerShell)
+```powershell
+cd backend
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+python manage.py migrate
+python manage.py seed_demo
+```
+> If PowerShell blocks script activation, run: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` first, or use `.\.venv\Scripts\activate.bat` in `cmd.exe`.
+
+Start the ASGI server:
+```powershell
+daphne -b 127.0.0.1 -p 8000 config.asgi:application
+```
+
+### 4. Frontend Setup (New PowerShell Window)
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+Open **`http://127.0.0.1:5173`** in your browser.
+
+---
+
+## 🔑 Demo Credentials
+
+The `python manage.py seed_demo` command creates pre-populated accounts, stock lots, AI analyses, live auctions, bids, sample mandi prices, and an in-transit transaction. You can also click the quick-fill buttons on `/login`:
+
+| Role | Email | Password | Portal URL |
+| :--- | :--- | :--- | :--- |
+| **Farmer** | `farmer@farmrescue.demo` | `FarmRescue#2026` | `/farmer/dashboard` |
+| **Buyer** | `buyer@farmrescue.demo` | `FarmRescue#2026` | `/buyer/dashboard` |
+| **Admin** | `admin@farmrescue.demo` | `FarmRescue#2026` | `/admin/dashboard` |
+
+---
+
+## 🧪 Testing & API Docs
+
+### Run Automated Tests
+
+**macOS / Linux:**
+```bash
+# Backend tests (7 tests: auth, RBAC, AI fallback, stock CRUD/upload, atomic auctions, transactions)
+cd backend && .venv/bin/pytest -v
+
+# Frontend tests & production build
+cd frontend && npm test && npm run build
+```
+
+**Windows (PowerShell):**
+```powershell
+# Backend tests
+cd backend; .\.venv\Scripts\pytest.exe -v
+
+# Frontend tests & production build
+cd frontend; npm test; npm run build
+```
+
+### Interactive API Documentation
+Once the backend is running on port `8000`:
+- **Swagger UI:** `http://127.0.0.1:8000/api/docs/`
+- **OpenAPI 3 Schema:** `http://127.0.0.1:8000/api/schema/`
+- **Django Admin:** `http://127.0.0.1:8000/admin/`
+- **Health Check:** `http://127.0.0.1:8000/api/health/`
+
+---
+
+## 🔒 Security Highlights
+
+- **Backend-Enforced RBAC:** `IsFarmer`, `IsBuyer`, `IsAdminUserRole`, and ownership checks on every object endpoint.
+- **Atomic Concurrency Control:** Competing bids and offer acceptance use `@transaction.atomic` + `SELECT FOR UPDATE` row locking and a `OneToOneField` constraint on `Transaction.auction` to prevent duplicate payouts.
+- **Server-Side Pricing Math:** Bid totals and net earnings are calculated on the backend with `DecimalField` (never trusting frontend totals).
+- **Validated Uploads & Secret Hygiene:** Stock images enforce format (`.jpg`, `.jpeg`, `.png`, `.webp`) and `5 MB` size limits; API keys remain strictly on the backend.
+
+---
+
+## 📚 Detailed Documentation
+
+- [System Architecture](docs/architecture.md)
+- [Database Schema (17 Models)](docs/database.md)
+- [REST & WebSocket API Reference](docs/api.md)
+- [Quick Setup & Run Notes](docs/setup.md)
