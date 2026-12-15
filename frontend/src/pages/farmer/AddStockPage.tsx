@@ -1,11 +1,21 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BrainCircuit, Sparkles, Upload } from "lucide-react";
+import {
+  AlertTriangle,
+  BrainCircuit,
+  Clock,
+  Gavel,
+  MapPin,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+  Upload,
+} from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { api, extractErrorMessage } from "@/services/api";
 import { AppShell } from "@/components/layout/AppShell";
@@ -13,8 +23,49 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input, Select, Textarea } from "@/components/ui/Input";
-import { formatINR } from "@/lib/utils";
-import type { CropCategory, Farm, PaginatedResponse, StockListing } from "@/types";
+import { formatDate, formatDateTime, formatINR } from "@/lib/utils";
+import type {
+  CropCategory,
+  Farm,
+  PaginatedResponse,
+  RecommendPriceResponse,
+  StockListing,
+} from "@/types";
+
+const UNIT_TO_KG: Record<StockForm["unit"], number> = {
+  kg: 1,
+  quintal: 100,
+  ton: 1000,
+  crate: 20,
+};
+
+const SUGGESTED_CROPS = [
+  "Tomato",
+  "Onion",
+  "Potato",
+  "Mango",
+  "Banana",
+  "Pomegranate",
+  "Green Chilli",
+  "Grapes",
+  "Capsicum",
+  "Cabbage",
+  "Wheat",
+  "Rice",
+];
+
+const SUGGESTED_STATES = [
+  "Maharashtra",
+  "Gujarat",
+  "Karnataka",
+  "Madhya Pradesh",
+  "Punjab",
+  "Uttar Pradesh",
+  "Rajasthan",
+  "Tamil Nadu",
+  "Andhra Pradesh",
+  "Telangana",
+];
 
 const stockSchema = z.object({
   crop_name: z.string().min(2, "Crop name is required"),
@@ -51,10 +102,12 @@ export function AddStockPage() {
   const navigate = useNavigate();
 
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const [priceAdvice, setPriceAdvice] = useState<Record<string, unknown> | null>(
+  const [priceAdvice, setPriceAdvice] = useState<RecommendPriceResponse | null>(
     null
   );
+  const [priceError, setPriceError] = useState<string | null>(null);
   const [loadingPrice, setLoadingPrice] = useState(false);
+  const lastFetchedSig = useRef<string>("");
 
   const { data: categories } = useQuery({
     queryKey: ["crop-categories"],
@@ -78,6 +131,8 @@ export function AddStockPage() {
     register,
     handleSubmit,
     getValues,
+    setValue,
+    watch,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<StockForm>({
@@ -94,6 +149,14 @@ export function AddStockPage() {
       status: "active",
     },
   });
+
+  const watchedCrop = watch("crop_name");
+  const watchedDistrict = watch("district");
+  const watchedState = watch("state");
+  const watchedGrade = watch("quality_grade");
+  const watchedUnit = watch("unit");
+  const watchedQuantity = watch("quantity");
+  const watchedExpectedPrice = watch("expected_price_per_kg");
 
   useEffect(() => {
     if (existing) {
@@ -121,29 +184,80 @@ export function AddStockPage() {
     }
   }, [existing, reset]);
 
-  const fetchPriceGuidance = async () => {
-    const vals = getValues();
-    if (!vals.crop_name) {
-      toast.error("Enter a crop name first.");
+  const fetchPriceGuidance = useCallback(
+    async (explicit = false) => {
+      const vals = getValues();
+      const cropClean = (vals.crop_name || "").trim();
+      if (!cropClean) {
+        if (explicit) toast.error("Enter a crop name first.");
+        return;
+      }
+      const rawQty = Number(vals.quantity) || 500;
+      const qtyKg = rawQty * (UNIT_TO_KG[vals.unit] || 1);
+
+      setLoadingPrice(true);
+      setPriceError(null);
+      try {
+        const resp = await api.post<RecommendPriceResponse>("/ai/recommend-price/", {
+          crop_name: cropClean,
+          state: (vals.state || "").trim(),
+          district: (vals.district || "").trim(),
+          quality_grade: vals.quality_grade,
+          quantity_kg: qtyKg,
+          expected_price_per_kg: vals.expected_price_per_kg
+            ? Number(vals.expected_price_per_kg)
+            : null,
+        });
+        setPriceAdvice(resp.data);
+      } catch (err) {
+        const msg = extractErrorMessage(err);
+        setPriceError(msg);
+        if (explicit) toast.error(msg);
+      } finally {
+        setLoadingPrice(false);
+      }
+    },
+    [getValues]
+  );
+
+  // Debounced auto-fetch when farmer selects/enters crop & location (never mutates farmer's price fields)
+  useEffect(() => {
+    const cropClean = (watchedCrop || "").trim();
+    const districtClean = (watchedDistrict || "").trim();
+    const stateClean = (watchedState || "").trim();
+    if (cropClean.length < 2 || (!districtClean && !stateClean)) {
       return;
     }
-    setLoadingPrice(true);
-    try {
-      const resp = await api.post("/ai/recommend-price/", {
-        crop_name: vals.crop_name,
-        district: vals.district,
-        quality_grade: vals.quality_grade,
-        quantity_kg: Number(vals.quantity) || 500,
-        expected_price_per_kg: vals.expected_price_per_kg
-          ? Number(vals.expected_price_per_kg)
-          : null,
-      });
-      setPriceAdvice(resp.data);
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    } finally {
-      setLoadingPrice(false);
+    const sig = `${cropClean}|${stateClean}|${districtClean}|${watchedGrade}|${watchedUnit}|${watchedQuantity}|${watchedExpectedPrice}`;
+    if (sig === lastFetchedSig.current) {
+      return;
     }
+    const timer = window.setTimeout(() => {
+      lastFetchedSig.current = sig;
+      fetchPriceGuidance(false);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [
+    watchedCrop,
+    watchedDistrict,
+    watchedState,
+    watchedGrade,
+    watchedUnit,
+    watchedQuantity,
+    watchedExpectedPrice,
+    fetchPriceGuidance,
+  ]);
+
+  const applySuggestedPrices = () => {
+    if (!priceAdvice?.suggested_modal_price_per_kg) return;
+    const expected = priceAdvice.suggested_modal_price_per_kg;
+    const reserve =
+      priceAdvice.suggested_min_price_per_kg ||
+      priceAdvice.suggested_starting_auction_price_per_kg ||
+      expected;
+    setValue("expected_price_per_kg", expected, { shouldDirty: true, shouldValidate: true });
+    setValue("minimum_acceptable_price", reserve, { shouldDirty: true, shouldValidate: true });
+    toast.success("Applied suggested prices. You can adjust them anytime before publishing.");
   };
 
   const onSubmit = async (values: StockForm) => {
@@ -200,10 +314,16 @@ export function AddStockPage() {
               <div className="grid gap-4 sm:grid-cols-3">
                 <Input
                   label="Crop Name"
+                  list="stock-crop-suggestions"
                   placeholder="Tomato, Onion, Mango..."
                   error={errors.crop_name?.message}
                   {...register("crop_name")}
                 />
+                <datalist id="stock-crop-suggestions">
+                  {SUGGESTED_CROPS.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
                 <Select label="Crop Category" {...register("category")}>
                   <option value="">Select Category</option>
                   {(categories || []).map((c) => (
@@ -271,9 +391,15 @@ export function AddStockPage() {
                 />
                 <Input
                   label="State"
+                  list="stock-state-suggestions"
                   error={errors.state?.message}
                   {...register("state")}
                 />
+                <datalist id="stock-state-suggestions">
+                  {SUGGESTED_STATES.map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -282,14 +408,16 @@ export function AddStockPage() {
                   type="number"
                   step="0.5"
                   placeholder="22.00"
+                  hint="Your own target selling price (never auto-changed)"
                   error={errors.expected_price_per_kg?.message}
                   {...register("expected_price_per_kg")}
                 />
                 <Input
-                  label="Minimum Acceptable Price (₹ per kg)"
+                  label="Minimum / Reserve Price (₹ per kg)"
                   type="number"
                   step="0.5"
                   placeholder="18.00"
+                  hint="Lowest price you will accept in bulk or auction"
                   error={errors.minimum_acceptable_price?.message}
                   {...register("minimum_acceptable_price")}
                 />
@@ -366,7 +494,7 @@ export function AddStockPage() {
                   variant="outline"
                   size="lg"
                   isLoading={loadingPrice}
-                  onClick={fetchPriceGuidance}
+                  onClick={() => fetchPriceGuidance(true)}
                 >
                   <Sparkles className="h-4 w-4" />
                   Get Mandi Price Guidance
@@ -381,41 +509,186 @@ export function AddStockPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <BrainCircuit className="h-5 w-5 text-brand-green" />
-                Smart Price Advisor
+                Smart Mandi Price &amp; Auction Advisor
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
-              {priceAdvice ? (
+              {loadingPrice && !priceAdvice ? (
+                <div className="space-y-2 animate-pulse" aria-busy="true">
+                  <div className="h-5 w-32 rounded bg-stone-200" />
+                  <div className="h-16 rounded-xl bg-stone-100" />
+                  <div className="h-12 rounded-xl bg-stone-100" />
+                </div>
+              ) : priceError ? (
+                <div className="rounded-xl border border-red-200 bg-red-50/70 p-3 text-red-900">
+                  <p className="flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    Could not load mandi guidance
+                  </p>
+                  <p className="mt-1">{priceError}</p>
+                </div>
+              ) : priceAdvice ? (
                 <>
-                  <Badge
-                    variant={
-                      priceAdvice.is_sample_data ? "warning" : "green"
-                    }
-                  >
-                    {priceAdvice.is_sample_data
-                      ? "Sample Reference Data"
-                      : "Live Mandi Feed"}
-                  </Badge>
-                  <p className="text-sm font-bold text-brand-forest">
-                    Suggested:{" "}
-                    {formatINR(String(priceAdvice.suggested_min_price_per_kg))} –{" "}
-                    {formatINR(String(priceAdvice.suggested_max_price_per_kg))}/kg
-                  </p>
-                  <p className="text-brand-text">
-                    {String(priceAdvice.explanation)}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge
+                      variant={
+                        priceAdvice.is_sample_data
+                          ? "warning"
+                          : priceAdvice.data_status === "api_unavailable" ||
+                            priceAdvice.data_status === "rate_limited"
+                          ? "danger"
+                          : priceAdvice.is_cached
+                          ? "info"
+                          : "green"
+                      }
+                    >
+                      {priceAdvice.is_sample_data
+                        ? "Sample Reference Data"
+                        : priceAdvice.data_status === "api_unavailable" ||
+                          priceAdvice.data_status === "rate_limited"
+                        ? "Live Feed Unavailable"
+                        : priceAdvice.is_cached
+                        ? "Cached AGMARKNET Feed"
+                        : "Live AGMARKNET Feed"}
+                    </Badge>
+                    {priceAdvice.price_trend?.has_historical_data &&
+                      priceAdvice.price_trend.trend.pct_change !== null && (
+                        <Badge
+                          variant={
+                            priceAdvice.price_trend.trend.direction === "falling"
+                              ? "warning"
+                              : "lime"
+                          }
+                        >
+                          {priceAdvice.price_trend.trend.direction === "falling" ? (
+                            <TrendingDown className="mr-1 h-3 w-3" />
+                          ) : (
+                            <TrendingUp className="mr-1 h-3 w-3" />
+                          )}
+                          {priceAdvice.price_trend.trend.pct_change > 0 ? "+" : ""}
+                          {priceAdvice.price_trend.trend.pct_change}% trend
+                        </Badge>
+                      )}
+                  </div>
+
+                  {/* Verified Government Market Reference */}
+                  {priceAdvice.market_price?.modal_price_per_kg ? (
+                    <div className="rounded-xl border border-[#DCE5DE] bg-brand-cream/70 p-3 space-y-1.5">
+                      <p className="flex items-center gap-1 font-semibold text-brand-forest">
+                        <MapPin className="h-3.5 w-3.5" />
+                        {priceAdvice.market_price.mandi_name} (
+                        {priceAdvice.market_price.district},{" "}
+                        {priceAdvice.market_price.state})
+                      </p>
+                      <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                        <div className="rounded-lg bg-white p-1.5">
+                          <div className="text-[10px] text-brand-muted">Mandi Min</div>
+                          <div className="font-semibold">
+                            {formatINR(priceAdvice.market_price.min_price_per_kg)}
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-white p-1.5 ring-1 ring-brand-forest/20">
+                          <div className="text-[10px] text-brand-muted">Modal Ref</div>
+                          <div className="font-bold text-brand-forest">
+                            {formatINR(priceAdvice.market_price.modal_price_per_kg)}
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-white p-1.5">
+                          <div className="text-[10px] text-brand-muted">Mandi Max</div>
+                          <div className="font-semibold">
+                            {formatINR(priceAdvice.market_price.max_price_per_kg)}
+                          </div>
+                        </div>
+                      </div>
+                      {priceAdvice.market_price.arrival_date && (
+                        <p className="text-[11px] text-brand-muted">
+                          Arrival date: {formatDate(priceAdvice.market_price.arrival_date)}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-amber-950">
+                      <p className="font-medium">
+                        {priceAdvice.error ||
+                          "No matching AGMARKNET mandi record found for this crop yet."}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* AI Estimate & Optional Suggested Starting Auction Price */}
+                  {priceAdvice.suggested_min_price_per_kg && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+                      <p className="font-semibold text-brand-forest">
+                        Optional AI Price Guidance (Estimate)
+                      </p>
+                      <p className="text-sm font-bold text-brand-forest">
+                        Fair Range: {formatINR(priceAdvice.suggested_min_price_per_kg)} –{" "}
+                        {formatINR(priceAdvice.suggested_max_price_per_kg)}/kg
+                      </p>
+                      {priceAdvice.suggested_starting_auction_price_per_kg && (
+                        <p className="flex items-center gap-1.5 font-medium text-brand-text">
+                          <Gavel className="h-3.5 w-3.5 text-brand-green" />
+                          Suggested Starting Auction Price:{" "}
+                          <strong>
+                            {formatINR(priceAdvice.suggested_starting_auction_price_per_kg)}/kg
+                          </strong>
+                        </p>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full"
+                        onClick={applySuggestedPrices}
+                      >
+                        Apply Suggested Prices to Form
+                      </Button>
+                    </div>
+                  )}
+
+                  <p className="text-brand-text">{priceAdvice.explanation}</p>
                   <p className="text-brand-muted">
-                    <strong>Comparison:</strong>{" "}
-                    {String(priceAdvice.price_comparison)}
+                    <strong>Comparison:</strong> {priceAdvice.price_comparison}
                   </p>
-                  <p className="text-[11px] text-brand-muted">
-                    Source: {String(priceAdvice.data_source)}
-                  </p>
+
+                  {priceAdvice.nearby_mandis && priceAdvice.nearby_mandis.length > 1 && (
+                    <div className="space-y-1.5 pt-1">
+                      <p className="font-semibold text-brand-text">
+                        Nearby / Regional Mandis
+                      </p>
+                      <div className="space-y-1">
+                        {priceAdvice.nearby_mandis.slice(0, 4).map((m, idx) => (
+                          <div
+                            key={`${m.mandi_name}-${idx}`}
+                            className="flex items-center justify-between rounded-lg border border-[#E2E8E3] bg-white px-2.5 py-1.5"
+                          >
+                            <span className="truncate pr-2 text-brand-muted">
+                              {m.mandi_name} ({m.district})
+                            </span>
+                            <span className="shrink-0 font-semibold text-brand-forest">
+                              {formatINR(m.modal_price_per_kg)}/kg
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1 border-t border-[#E2E8E3] pt-2 text-[11px] text-brand-muted">
+                    <p>Source: {priceAdvice.data_source}</p>
+                    {priceAdvice.last_updated && (
+                      <p className="flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        Updated: {formatDateTime(priceAdvice.last_updated)}
+                      </p>
+                    )}
+                    {priceAdvice.disclaimer && <p>{priceAdvice.disclaimer}</p>}
+                  </div>
                 </>
               ) : (
                 <p className="text-brand-muted">
-                  Enter crop name and click &ldquo;Get Mandi Price Guidance&rdquo;
-                  to inspect reference mandi benchmarks before publishing.
+                  Select a crop and district/state (or click &ldquo;Get Mandi Price Guidance&rdquo;)
+                  to inspect verified mandi benchmarks and optional auction starting price guidance.
                 </p>
               )}
             </CardContent>

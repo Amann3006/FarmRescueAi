@@ -22,8 +22,13 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { ErrorState, LoadingState } from "@/components/ui/States";
-import { assetUrl, formatDate, formatINR } from "@/lib/utils";
-import type { BuyerMatch, StockAnalysis, StockListing } from "@/types";
+import { assetUrl, formatDate, formatDateTime, formatINR } from "@/lib/utils";
+import type {
+  BuyerMatch,
+  RecommendPriceResponse,
+  StockAnalysis,
+  StockListing,
+} from "@/types";
 
 export function StockDetailPage() {
   const { id } = useParams();
@@ -56,12 +61,13 @@ export function StockDetailPage() {
     enabled: Boolean(isOwner && listing),
   });
 
-  const { data: priceAdvice } = useQuery({
-    queryKey: ["price-advice", id, listing?.crop_name],
+  const { data: priceAdvice, isLoading: loadingPriceAdvice } = useQuery({
+    queryKey: ["price-advice", id, listing?.crop_name, listing?.district, listing?.state],
     queryFn: async () =>
       (
-        await api.post("/ai/recommend-price/", {
+        await api.post<RecommendPriceResponse>("/ai/recommend-price/", {
           crop_name: listing?.crop_name,
+          state: listing?.state,
           district: listing?.district,
           quality_grade: listing?.quality_grade,
           quantity_kg: listing?.quantity_in_kg,
@@ -222,9 +228,34 @@ export function StockDetailPage() {
 
               {showAuctionForm && isOwner && (
                 <div className="space-y-3 rounded-2xl border border-brand-forest/25 bg-brand-cream p-4">
-                  <p className="font-semibold text-brand-forest">
-                    Configure Competitive Auction
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-brand-forest">
+                      Configure Competitive Auction
+                    </p>
+                    {priceAdvice?.suggested_starting_auction_price_per_kg && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setStartingBid(
+                            String(priceAdvice.suggested_starting_auction_price_per_kg)
+                          )
+                        }
+                      >
+                        Use Suggested Opener (
+                        {formatINR(priceAdvice.suggested_starting_auction_price_per_kg)}/kg)
+                      </Button>
+                    )}
+                  </div>
+                  {priceAdvice?.reference_price_per_kg && (
+                    <p className="text-xs text-brand-muted">
+                      Mandi Modal Reference: {formatINR(priceAdvice.reference_price_per_kg)}/kg •{" "}
+                      Optional suggested starting price:{" "}
+                      {formatINR(priceAdvice.suggested_starting_auction_price_per_kg)}/kg. You retain
+                      full control over your starting and reserve prices.
+                    </p>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-3">
                     <Input
                       label="Starting Bid (₹/kg)"
@@ -234,7 +265,7 @@ export function StockDetailPage() {
                       onChange={(e) => setStartingBid(e.target.value)}
                     />
                     <Input
-                      label="Min Acceptable (₹/kg)"
+                      label="Reserve / Min Acceptable (₹/kg)"
                       type="number"
                       step="0.5"
                       value={minBid}
@@ -339,31 +370,104 @@ export function StockDetailPage() {
             </CardContent>
           </Card>
 
-          {priceAdvice && (
+          {loadingPriceAdvice ? (
             <Card>
               <CardHeader>
-                <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">Mandi Price Guidance</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 animate-pulse">
+                <div className="h-4 w-32 rounded bg-stone-200" />
+                <div className="h-14 rounded-xl bg-stone-100" />
+              </CardContent>
+            </Card>
+          ) : priceAdvice && (
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle className="text-base">
                     Mandi Price Guidance
                   </CardTitle>
-                  <Badge variant={priceAdvice.is_sample_data ? "warning" : "green"}>
+                  <Badge
+                    variant={
+                      priceAdvice.is_sample_data
+                        ? "warning"
+                        : priceAdvice.data_status === "api_unavailable" ||
+                          priceAdvice.data_status === "rate_limited"
+                        ? "danger"
+                        : priceAdvice.is_cached
+                        ? "info"
+                        : "green"
+                    }
+                  >
                     {priceAdvice.is_sample_data
                       ? "Sample Reference Data"
-                      : "Live Mandi Feed"}
+                      : priceAdvice.data_status === "api_unavailable" ||
+                        priceAdvice.data_status === "rate_limited"
+                      ? "Live Feed Unavailable"
+                      : priceAdvice.is_cached
+                      ? "Cached AGMARKNET Feed"
+                      : "Live AGMARKNET Feed"}
                   </Badge>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-2 text-xs">
-                <p className="font-semibold text-brand-forest">
-                  Suggested Range: {formatINR(priceAdvice.suggested_min_price_per_kg)}{" "}
-                  – {formatINR(priceAdvice.suggested_max_price_per_kg)}/kg
-                </p>
+              <CardContent className="space-y-2.5 text-xs">
+                {priceAdvice.market_price?.modal_price_per_kg && (
+                  <div className="rounded-xl bg-brand-cream/70 p-2.5">
+                    <p className="font-semibold text-brand-forest">
+                      {priceAdvice.market_price.mandi_name} (
+                      {priceAdvice.market_price.district}, {priceAdvice.market_price.state})
+                    </p>
+                    <p className="mt-1 text-brand-text">
+                      Min {formatINR(priceAdvice.market_price.min_price_per_kg)} •{" "}
+                      <strong>Modal {formatINR(priceAdvice.market_price.modal_price_per_kg)}</strong> •{" "}
+                      Max {formatINR(priceAdvice.market_price.max_price_per_kg)}/kg
+                    </p>
+                  </div>
+                )}
+
+                {priceAdvice.suggested_min_price_per_kg && (
+                  <p className="font-semibold text-brand-forest">
+                    AI Fair Range (Estimate):{" "}
+                    {formatINR(priceAdvice.suggested_min_price_per_kg)} –{" "}
+                    {formatINR(priceAdvice.suggested_max_price_per_kg)}/kg
+                    {priceAdvice.suggested_starting_auction_price_per_kg && (
+                      <span className="block font-medium text-brand-text">
+                        Suggested Starting Auction Price:{" "}
+                        {formatINR(priceAdvice.suggested_starting_auction_price_per_kg)}/kg
+                      </span>
+                    )}
+                  </p>
+                )}
+
                 <p className="text-brand-muted">{priceAdvice.explanation}</p>
                 <p className="text-brand-text">
                   <strong>Comparison:</strong> {priceAdvice.price_comparison}
                 </p>
+
+                {priceAdvice.nearby_mandis && priceAdvice.nearby_mandis.length > 1 && (
+                  <div className="space-y-1 pt-1">
+                    <p className="font-semibold text-brand-text">Nearby Mandis:</p>
+                    {priceAdvice.nearby_mandis.slice(0, 3).map((m, idx) => (
+                      <div
+                        key={`${m.mandi_name}-${idx}`}
+                        className="flex justify-between rounded-lg border border-[#E2E8E3] px-2 py-1"
+                      >
+                        <span className="text-brand-muted">
+                          {m.mandi_name} ({m.district})
+                        </span>
+                        <span className="font-semibold text-brand-forest">
+                          {formatINR(m.modal_price_per_kg)}/kg
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <p className="text-[11px] text-brand-muted">
                   Source: {priceAdvice.data_source}
+                  {priceAdvice.last_updated
+                    ? ` • Updated ${formatDateTime(priceAdvice.last_updated)}`
+                    : ""}
                 </p>
               </CardContent>
             </Card>

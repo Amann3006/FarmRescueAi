@@ -1,37 +1,87 @@
-# Python / Django
+
+# ==========================================
+# PYTHON / DJANGO
+# ==========================================
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
-backend/.venv/
-venv/
-.venv/
+*.egg
 *.egg-info/
+build/
+develop-eggs/
+dist/
+.eggs/
 .pytest_cache/
 htmlcov/
 .coverage
+.coverage.*
+.tox/
+.nox/
 
-# Environment & local DB/media
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+backend/.venv/
+
+# ==========================================
+# ENVIRONMENT VARIABLES / SECRETS
+# ==========================================
 .env
+.env.*
+*.env
 *.env.local
-backend/.env
-frontend/.env
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# ==========================================
+# DJANGO GENERATED FILES
+# ==========================================
 backend/media/
 backend/staticfiles/
+backend/*.log
+
+# Local databases
 backend/db.sqlite3
+backend/db.sqlite3-journal
 .pgdata/
 
-# Node / Frontend
+# ==========================================
+# NODE.JS / REACT / VITE
+# ==========================================
+node_modules/
 frontend/node_modules/
 frontend/dist/
 frontend/dist-ssr/
-*.local
+frontend/build/
+
 npm-debug.log*
 yarn-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# OS / IDE
+# Package manager caches
+.npm/
+.yarn/
+.pnpm-store/
+
+# ==========================================
+# OS / EDITORS
+# ==========================================
 .DS_Store
+Thumbs.db
 .vscode/
 .idea/
+*.swp
+*.swo
+
+# ==========================================
+# LOGS / TEMPORARY FILES
+# ==========================================
 *.log
+*.tmp
+*.temp

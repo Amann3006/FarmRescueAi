@@ -53,15 +53,28 @@ class StockAnalysis(models.Model):
 
 class MarketPrice(models.Model):
     crop_name = models.CharField(max_length=120, db_index=True)
+    variety = models.CharField(max_length=120, blank=True, default="")
+    grade = models.CharField(max_length=60, blank=True, default="")
     mandi_name = models.CharField(max_length=150)
     district = models.CharField(max_length=120, db_index=True)
     state = models.CharField(max_length=120, default="Maharashtra")
+    arrival_date = models.DateField(null=True, blank=True, db_index=True)
     min_price_per_kg = models.DecimalField(max_digits=10, decimal_places=2)
     modal_price_per_kg = models.DecimalField(max_digits=10, decimal_places=2)
     max_price_per_kg = models.DecimalField(max_digits=10, decimal_places=2)
+    min_price_per_quintal = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )
+    modal_price_per_quintal = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )
+    max_price_per_quintal = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )
     source_name = models.CharField(
         max_length=160, default="Sample Reference Mandi Dataset (Demo)"
     )
+    resource_id = models.CharField(max_length=64, blank=True, default="")
     is_sample_data = models.BooleanField(default=True)
     recorded_at = models.DateTimeField(db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -70,6 +83,8 @@ class MarketPrice(models.Model):
         ordering = ["-recorded_at", "crop_name"]
         indexes = [
             models.Index(fields=["crop_name", "district"]),
+            models.Index(fields=["crop_name", "state", "arrival_date"]),
+            models.Index(fields=["is_sample_data", "arrival_date"]),
         ]
 
     def __str__(self):

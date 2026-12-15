@@ -171,6 +171,7 @@ REST_FRAMEWORK = {
         "auth": "20/minute",
         "bid": "60/minute",
         "ai": "30/minute",
+        "market": "60/minute",
     },
 }
 
@@ -209,8 +210,25 @@ else:
         }
     }
 
+# Caching (in-memory cache for mandi API throttling & rate-limit protection)
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "farmrescue-cache",
+        "TIMEOUT": int(os.getenv("MARKET_CACHE_TTL_SECONDS", "900")),
+    }
+}
+
 # External Services (Backend-only)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 AGMARKNET_API_KEY = os.getenv("AGMARKNET_API_KEY", "")
+AGMARKNET_DAILY_RESOURCE_ID = os.getenv(
+    "AGMARKNET_DAILY_RESOURCE_ID", "9ef84268-d588-465a-a308-a864a43d0070"
+)
+AGMARKNET_HISTORICAL_RESOURCE_ID = os.getenv(
+    "AGMARKNET_HISTORICAL_RESOURCE_ID", "35985678-0d79-46b4-9ed6-6f13308a1d24"
+)
+AGMARKNET_TIMEOUT_SECONDS = int(os.getenv("AGMARKNET_TIMEOUT_SECONDS", "15"))
+MARKET_CACHE_TTL_SECONDS = int(os.getenv("MARKET_CACHE_TTL_SECONDS", "900"))
 OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY", "")

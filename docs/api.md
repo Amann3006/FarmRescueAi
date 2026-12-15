@@ -16,9 +16,11 @@ Interactive OpenAPI/Swagger documentation is live at `/api/docs/` (schema at `/a
 
 ## AI & Mandi Pricing (`/api/ai/`)
 - `POST /api/ai/analyze-stock/` — Run Gemini AI or clearly labelled rule-based urgency & price analysis.
-- `POST /api/ai/recommend-price/` — Compute grade/volume-adjusted mandi price guidance with source provenance.
+- `POST /api/ai/recommend-price/` — Compute grade/volume/trend-adjusted mandi price guidance, nearby mandi comparisons, optional suggested starting auction price, and source provenance.
+- `GET/POST /api/ai/market-analysis/` — Authenticated market analysis separating verified government AGMARKNET data (`government_market_data`), historical trend (`price_trend`), algorithmic/AI estimates (`ai_recommendation`), farmer expected price comparison, and unsold-risk market signals with explicit scope disclaimer.
 - `GET /api/ai/stock-analysis/{id}/` — Historical analyses for a stock listing.
-- `GET /api/ai/market-prices/` — Reference mandi price dataset (`is_sample_data` flagged).
+- `GET /api/ai/market-prices/` — Fetch normalized AGMARKNET mandi prices (`?crop=`, `?state=`, `?district=`, `?market=`, `?date=YYYY-MM-DD`, `?limit=`, `?offset=`) with caching, stale-snapshot fallback, and sample mode when unconfigured.
+- `GET /api/ai/market-trends/` — Fetch chronological historical price trend series (`?crop=`, `?state=`, `?district=`, `?market=`, `?days=30`) from AGMARKNET Variety-wise Daily Market Prices.
 
 ## Marketplace & Matching (`/api/marketplace/`)
 - `GET /api/marketplace/` — Public/buyer discovery with search, crop, district, grade, urgency, and price filters.

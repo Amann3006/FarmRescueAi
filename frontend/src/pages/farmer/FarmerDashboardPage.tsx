@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { api } from "@/services/api";
 import { AppShell } from "@/components/layout/AppShell";
+import { MandiMarketDashboard } from "@/components/market/MandiMarketDashboard";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -44,12 +45,20 @@ export function FarmerDashboardPage() {
       title="Stock Rescue Dashboard"
       subtitle="Monitor perishable risk, active auctions, rescued volume, and verified net earnings"
       actions={
-        <Link to="/farmer/add-stock">
-          <Button size="sm">
-            <PlusCircle className="h-4 w-4" />
-            Add Stock
-          </Button>
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/farmer/market-prices">
+            <Button variant="outline" size="sm">
+              <TrendingUp className="h-4 w-4" />
+              Mandi Explorer
+            </Button>
+          </Link>
+          <Link to="/farmer/add-stock">
+            <Button size="sm">
+              <PlusCircle className="h-4 w-4" />
+              Add Stock
+            </Button>
+          </Link>
+        </div>
       }
     >
       {isLoading ? (
@@ -254,6 +263,11 @@ export function FarmerDashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Integrated Indian Government Mandi Market Analysis */}
+          <MandiMarketDashboard
+            initialCrop={charts?.stock_by_crop?.[0]?.crop || "Tomato"}
+          />
         </div>
       )}
     </AppShell>

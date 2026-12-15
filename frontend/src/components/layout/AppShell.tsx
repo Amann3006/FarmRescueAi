@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   Sprout,
   Store,
+  TrendingUp,
   Trophy,
   UserCircle,
   Users,
@@ -82,6 +83,11 @@ export function AppShell({
       to: "/farmer/ai-analysis",
       label: "AI Stock Analysis",
       icon: <BrainCircuit className="h-4 w-4" />,
+    },
+    {
+      to: "/farmer/market-prices",
+      label: "Mandi Prices",
+      icon: <TrendingUp className="h-4 w-4" />,
     },
     {
       to: "/farmer/auctions",

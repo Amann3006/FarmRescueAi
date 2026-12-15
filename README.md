@@ -147,7 +147,11 @@ sequenceDiagram
 
 FarmRescue AI strictly avoids fabricated data or black-box claims:
 - **AI Engine (`GEMINI_API_KEY`):** Calls Google Gemini on the backend only (never exposed to the browser). When `GEMINI_API_KEY` is not set or unreachable, the system uses a clearly labelled **`Rule-Based Heuristic Fallback`** (`analysis_source="rule_based_fallback"`, `is_ai_generated=false`) and never fabricates exact remaining shelf-life hours from incomplete telemetry.
-- **Mandi Prices (`AGMARKNET_API_KEY`):** Uses a `MarketDataProvider` abstraction. When live Agmarknet/e-NAM credentials are unavailable, reference benchmarks are explicitly tagged **`is_sample_data=true`** with source name and timestamp.
+- **Mandi Prices (`AGMARKNET_API_KEY`):** Uses the official Indian Government Open Government Data (`api.data.gov.in`) AGMARKNET datasets:
+  - *Current Daily Price (`9ef84268-d588-465a-a308-a864a43d0070`)* for today's mandi prices across India.
+  - *Variety-wise Daily Market Prices (`35985678-0d79-46b4-9ed6-6f13308a1d24`)* for historical trends and date-filtered lookups.
+  - All API keys live strictly in backend `.env` (never exposed to the frontend). Responses are cached in Django (`MARKET_CACHE_TTL_SECONDS`, default `900s`) and snapshotted in `MarketPrice` so temporary outages degrade gracefully to clearly labelled cached records without inventing fake live prices. When `AGMARKNET_API_KEY` is omitted, demonstration benchmarks are explicitly tagged **`is_sample_data=true`**.
+- **Unsold Crop Risk Scope:** Mandi price levels and trends provide pricing competitiveness signals, but **cannot alone predict whether a crop will remain unsold**—FarmRescue clearly distinguishes verified government prices from AI/algorithmic estimates and combines them with perishability, storage conditions, and buyer demand.
 - **Logistics Tracking:** Tracks verified dispatch status milestones (`Bid Accepted` → `Pickup Scheduled` → `In Transit` → `Delivered` → `Completed`) without claiming live GPS telemetry.
 
 ---
@@ -354,12 +358,21 @@ cd backend; .\.venv\Scripts\pytest.exe -v
 cd frontend; npm test; npm run build
 ```
 
-### Interactive API Documentation
-Once the backend is running on port `8000`:
-- **Swagger UI:** `http://127.0.0.1:8000/api/docs/`
-- **OpenAPI 3 Schema:** `http://127.0.0.1:8000/api/schema/`
-- **Django Admin:** `http://127.0.0.1:8000/admin/`
-- **Health Check:** `http://127.0.0.1:8000/api/health/`
+### Interactive API Documentation & AGMARKNET Setup
+1. Register for a free API key at [data.gov.in](https://data.gov.in/) and set `AGMARKNET_API_KEY=<your-key>` inside `backend/.env` (never commit real keys).
+2. Optional tuning variables in `backend/.env`:
+   - `AGMARKNET_DAILY_RESOURCE_ID=9ef84268-d588-465a-a308-a864a43d0070`
+   - `AGMARKNET_HISTORICAL_RESOURCE_ID=35985678-0d79-46b4-9ed6-6f13308a1d24`
+   - `AGMARKNET_TIMEOUT_SECONDS=15`
+   - `MARKET_CACHE_TTL_SECONDS=900`
+3. Once the backend is running on port `8000`:
+   - **Swagger UI:** `http://127.0.0.1:8000/api/docs/`
+   - **OpenAPI 3 Schema:** `http://127.0.0.1:8000/api/schema/`
+   - **Django Admin:** `http://127.0.0.1:8000/admin/`
+   - **Health Check:** `http://127.0.0.1:8000/api/health/`
+   - **Live Mandi Prices:** `GET http://127.0.0.1:8000/api/ai/market-prices/?crop=Onion&state=Maharashtra`
+   - **Historical Trends:** `GET http://127.0.0.1:8000/api/ai/market-trends/?crop=Onion&state=Maharashtra&district=Nashik`
+   - **AI Market Analysis (JWT):** `POST http://127.0.0.1:8000/api/ai/market-analysis/`
 
 ---
 

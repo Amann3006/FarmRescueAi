@@ -18,6 +18,7 @@ import { FarmerDashboardPage } from "@/pages/farmer/FarmerDashboardPage";
 import { MyStockPage } from "@/pages/farmer/MyStockPage";
 import { AddStockPage } from "@/pages/farmer/AddStockPage";
 import { AIAnalysisPage } from "@/pages/farmer/AIAnalysisPage";
+import { MarketPricesPage } from "@/pages/farmer/MarketPricesPage";
 import { MyAuctionsPage } from "@/pages/farmer/MyAuctionsPage";
 import { FarmerTransactionsPage } from "@/pages/farmer/FarmerTransactionsPage";
 import { BuyerDashboardPage } from "@/pages/buyer/BuyerDashboardPage";
@@ -115,6 +116,14 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={["farmer"]}>
                   <AIAnalysisPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/farmer/market-prices"
+              element={
+                <ProtectedRoute allowedRoles={["farmer"]}>
+                  <MarketPricesPage />
                 </ProtectedRoute>
               }
             />

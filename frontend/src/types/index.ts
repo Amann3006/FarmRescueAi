@@ -162,17 +162,171 @@ export interface StockListing {
 }
 
 export interface MarketPrice {
-  id: number;
+  id?: number;
   crop_name: string;
+  commodity?: string;
+  variety?: string;
+  grade?: string;
   mandi_name: string;
+  market?: string;
   district: string;
   state: string;
+  arrival_date?: string | null;
+  arrival_date_display?: string;
   min_price_per_kg: string;
   modal_price_per_kg: string;
   max_price_per_kg: string;
+  min_price_per_quintal?: string | null;
+  modal_price_per_quintal?: string | null;
+  max_price_per_quintal?: string | null;
   source_name: string;
+  resource_id?: string;
   is_sample_data: boolean;
+  is_cached?: boolean;
   recorded_at: string;
+  proximity_tier?: "matched" | "same_state" | "other_regions";
+}
+
+export interface MarketPriceSummary {
+  count: number;
+  markets_count: number;
+  states_count: number;
+  avg_min_price_per_kg: string | null;
+  avg_modal_price_per_kg: string | null;
+  avg_max_price_per_kg: string | null;
+  lowest_modal_price_per_kg: string | null;
+  highest_modal_price_per_kg: string | null;
+}
+
+export interface MarketPricesResponse {
+  results: MarketPrice[];
+  total: number;
+  data_status: string;
+  is_sample_data: boolean;
+  is_cached: boolean;
+  source_name: string;
+  last_updated: string | null;
+  checked_at: string;
+  summary: MarketPriceSummary;
+  available_filters: {
+    commodities: string[];
+    states: string[];
+    districts: string[];
+    markets: string[];
+  };
+  notice: string;
+  error: string | null;
+}
+
+export interface MarketTrendPoint {
+  date: string;
+  label: string;
+  min_price_per_kg: number;
+  modal_price_per_kg: number;
+  max_price_per_kg: number;
+  markets_reporting: number;
+  records_count: number;
+}
+
+export interface MarketTrendInfo {
+  direction: "rising" | "falling" | "stable" | "insufficient_data";
+  pct_change: number | null;
+  data_points: number;
+  start_date: string | null;
+  end_date: string | null;
+  start_modal_per_kg: number | null;
+  end_modal_per_kg: number | null;
+  volatility_pct: number | null;
+}
+
+export interface MarketTrendResponse {
+  crop_name: string;
+  has_historical_data: boolean;
+  data_status: string;
+  is_sample_data: boolean;
+  is_cached?: boolean;
+  source_name: string;
+  last_updated: string | null;
+  trend: MarketTrendInfo;
+  series: MarketTrendPoint[];
+  notice: string;
+  error: string | null;
+}
+
+export interface MarketAnalysisResponse {
+  crop_name: string;
+  location: {
+    district: string;
+    state: string;
+    market: string;
+  };
+  government_market_data: {
+    available: boolean;
+    matched_mandi: Partial<MarketPrice> | null;
+    nearby_mandis: MarketPrice[];
+    reference_min_price_per_kg: string | null;
+    reference_modal_price_per_kg: string | null;
+    reference_max_price_per_kg: string | null;
+    mandis_compared: number;
+    source_name: string;
+    data_status: string;
+    is_sample_data: boolean;
+    is_cached: boolean;
+    last_updated: string | null;
+    error: string | null;
+  };
+  price_trend: MarketTrendResponse;
+  ai_recommendation: {
+    is_estimate: boolean;
+    analysis_source: string;
+    reference_price_per_kg: string | null;
+    suggested_min_price_per_kg: string | null;
+    suggested_modal_price_per_kg: string | null;
+    suggested_max_price_per_kg: string | null;
+    suggested_starting_auction_price_per_kg: string | null;
+    explanation: string;
+  };
+  farmer_price_comparison: {
+    expected_price_per_kg: string | null;
+    pct_diff_vs_mandi_modal: number | null;
+    status: "competitive" | "above_market" | "below_market" | "not_provided" | "no_benchmark";
+    summary: string;
+  };
+  unsold_risk_signals: {
+    price_competitiveness_risk: string;
+    market_volatility: string;
+    price_spread_pct: number | null;
+    trend_signal: string;
+    mandi_coverage_count: number;
+    prediction_scope_note: string;
+  };
+  insights: string[];
+  disclaimer: string;
+  analyzed_at: string;
+}
+
+export interface RecommendPriceResponse {
+  crop_name: string;
+  market_price: Partial<MarketPrice>;
+  reference_price_per_kg: string | null;
+  suggested_min_price_per_kg: string | null;
+  suggested_modal_price_per_kg: string | null;
+  suggested_max_price_per_kg: string | null;
+  suggested_starting_auction_price_per_kg: string | null;
+  price_comparison: string;
+  comparison_status?: string;
+  nearby_mandis?: MarketPrice[];
+  price_trend?: MarketTrendResponse;
+  market_insights?: string[];
+  unsold_risk_signals?: MarketAnalysisResponse["unsold_risk_signals"];
+  data_source: string;
+  data_status?: string;
+  is_sample_data: boolean;
+  is_cached?: boolean;
+  last_updated: string | null;
+  error?: string | null;
+  explanation: string;
+  disclaimer?: string;
 }
 
 export interface BuyerMatch {

@@ -1,7 +1,6 @@
 from decimal import Decimal
 
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import permissions, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -10,14 +9,17 @@ from rest_framework.views import APIView
 
 from apps.stock.models import StockListing
 
-from .models import MarketPrice, StockAnalysis
+from .models import StockAnalysis
 from .serializers import (
     AnalyzeStockRequestSerializer,
-    MarketPriceSerializer,
+    MarketAnalysisRequestSerializer,
+    MarketPriceQuerySerializer,
+    MarketTrendQuerySerializer,
     RecommendPriceRequestSerializer,
     StockAnalysisSerializer,
 )
-from .services.market_provider import ensure_sample_market_prices, get_market_reference
+from .services.market_analysis import analyze_market_prices
+from .services.market_provider import fetch_mandi_prices, fetch_market_trends
 from .services.rescue_analyzer import analyze_and_save_stock, analyze_stock_payload
 
 
@@ -77,51 +79,61 @@ class RecommendPriceView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        ref = get_market_reference(
-            crop_name=data["crop_name"], district=data.get("district", "")
+        analysis = analyze_market_prices(
+            crop_name=data["crop_name"],
+            state=data.get("state", ""),
+            district=data.get("district", ""),
+            market=data.get("market", ""),
+            quality_grade=data["quality_grade"],
+            quantity_kg=Decimal(str(data["quantity_kg"])),
+            expected_price_per_kg=data.get("expected_price_per_kg"),
+            include_trends=True,
         )
-        grade = data["quality_grade"]
-        qty = Decimal(str(data["quantity_kg"]))
-
-        grade_factor = Decimal("1.00")
-        grade_note = "Standard Grade B benchmark"
-        if grade == "grade_a":
-            grade_factor = Decimal("1.08")
-            grade_note = "+8% Grade A fresh premium"
-        elif grade == "processing":
-            grade_factor = Decimal("0.80")
-            grade_note = "-20% bulk processing grade adjustment"
-
-        bulk_factor = Decimal("0.96") if qty >= Decimal("2000") else Decimal("1.00")
-        bulk_note = "4% bulk lot discount factor applied (>= 2,000 kg)" if qty >= Decimal("2000") else "Standard lot volume"
-
-        sug_min = (Decimal(str(ref["min_price_per_kg"])) * grade_factor * bulk_factor).quantize(Decimal("0.01"))
-        sug_max = (Decimal(str(ref["max_price_per_kg"])) * grade_factor * bulk_factor).quantize(Decimal("0.01"))
-        sug_modal = (Decimal(str(ref["modal_price_per_kg"])) * grade_factor * bulk_factor).quantize(Decimal("0.01"))
-
-        expected = data.get("expected_price_per_kg")
-        comparison = "Within recommended mandi range"
-        if expected is not None:
-            if expected > sug_max:
-                comparison = "Above suggested market ceiling; may slow urgent buyer bids"
-            elif expected < sug_min:
-                comparison = "Below reference floor; likely to attract rapid bulk offers"
+        gov = analysis["government_market_data"]
+        ai_rec = analysis["ai_recommendation"]
+        matched = gov["matched_mandi"] or {
+            "crop_name": data["crop_name"],
+            "mandi_name": "Unavailable",
+            "district": data.get("district", ""),
+            "state": data.get("state", ""),
+            "min_price_per_kg": None,
+            "modal_price_per_kg": None,
+            "max_price_per_kg": None,
+            "source_name": gov["source_name"],
+            "is_sample_data": gov["is_sample_data"],
+            "recorded_at": gov["last_updated"],
+        }
 
         return Response(
             {
                 "crop_name": data["crop_name"],
-                "market_price": ref,
-                "suggested_min_price_per_kg": str(sug_min),
-                "suggested_modal_price_per_kg": str(sug_modal),
-                "suggested_max_price_per_kg": str(sug_max),
-                "price_comparison": comparison,
-                "data_source": ref["source_name"],
-                "is_sample_data": ref["is_sample_data"],
-                "last_updated": ref["recorded_at"],
-                "explanation": (
-                    f"Based on {ref['mandi_name']} ({ref['district']}, {ref['state']}) modal price "
-                    f"₹{ref['modal_price_per_kg']}/kg, adjusted with {grade_note} and {bulk_note}."
-                ),
+                "market_price": {
+                    **matched,
+                    "source_name": gov["source_name"],
+                    "is_sample_data": gov["is_sample_data"],
+                    "recorded_at": gov["last_updated"],
+                },
+                "reference_price_per_kg": ai_rec["reference_price_per_kg"],
+                "suggested_min_price_per_kg": ai_rec["suggested_min_price_per_kg"],
+                "suggested_modal_price_per_kg": ai_rec["suggested_modal_price_per_kg"],
+                "suggested_max_price_per_kg": ai_rec["suggested_max_price_per_kg"],
+                "suggested_starting_auction_price_per_kg": ai_rec[
+                    "suggested_starting_auction_price_per_kg"
+                ],
+                "price_comparison": analysis["farmer_price_comparison"]["summary"],
+                "comparison_status": analysis["farmer_price_comparison"]["status"],
+                "nearby_mandis": gov["nearby_mandis"],
+                "price_trend": analysis["price_trend"],
+                "market_insights": analysis["insights"],
+                "unsold_risk_signals": analysis["unsold_risk_signals"],
+                "data_source": gov["source_name"],
+                "data_status": gov["data_status"],
+                "is_sample_data": gov["is_sample_data"],
+                "is_cached": gov["is_cached"],
+                "last_updated": gov["last_updated"],
+                "error": gov["error"],
+                "explanation": ai_rec["explanation"],
+                "disclaimer": analysis["disclaimer"],
             }
         )
 
@@ -137,17 +149,86 @@ class StockAnalysisDetailView(APIView):
 
 class MarketPriceListView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "market"
 
     def get(self, request):
-        ensure_sample_market_prices()
-        crop = request.query_params.get("crop", "").strip()
-        qs = MarketPrice.objects.all()
-        if crop:
-            qs = qs.filter(crop_name__icontains=crop)
-        return Response(
-            {
-                "results": MarketPriceSerializer(qs[:30], many=True).data,
-                "notice": "Reference prices marked is_sample_data=true are clearly labelled demonstration benchmarks.",
-                "checked_at": timezone.now().isoformat(),
-            }
+        query_serializer = MarketPriceQuerySerializer(data=request.query_params)
+        query_serializer.is_valid(raise_exception=True)
+        q = query_serializer.validated_data
+
+        crop = (q.get("crop") or q.get("commodity") or "").strip()
+        market = (q.get("market") or q.get("mandi") or "").strip()
+
+        payload = fetch_mandi_prices(
+            crop=crop,
+            state=q.get("state", ""),
+            district=q.get("district", ""),
+            market=market,
+            arrival_date=q.get("date", ""),
+            limit=q.get("limit", 30),
+            offset=q.get("offset", 0),
         )
+        return Response(payload)
+
+
+class MarketTrendView(APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "market"
+
+    def get(self, request):
+        query_serializer = MarketTrendQuerySerializer(data=request.query_params)
+        query_serializer.is_valid(raise_exception=True)
+        q = query_serializer.validated_data
+
+        crop = (q.get("crop") or q.get("commodity") or "").strip()
+        market = (q.get("market") or q.get("mandi") or "").strip()
+        payload = fetch_market_trends(
+            crop=crop,
+            state=q.get("state", ""),
+            district=q.get("district", ""),
+            market=market,
+            days=q.get("days", 30),
+        )
+        return Response(payload)
+
+
+class MarketAnalysisView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai"
+
+    def _run(self, raw_data):
+        serializer = MarketAnalysisRequestSerializer(data=raw_data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        result = analyze_market_prices(
+            crop_name=data["crop_name"],
+            state=data.get("state", ""),
+            district=data.get("district", ""),
+            market=data.get("market", ""),
+            quality_grade=data.get("quality_grade", "grade_b"),
+            quantity_kg=Decimal(str(data.get("quantity_kg", 500))),
+            expected_price_per_kg=data.get("expected_price_per_kg"),
+            include_trends=data.get("include_trends", True),
+        )
+        return Response(result)
+
+    def get(self, request):
+        params = {
+            "crop_name": request.query_params.get("crop") or request.query_params.get("crop_name", ""),
+            "state": request.query_params.get("state", ""),
+            "district": request.query_params.get("district", ""),
+            "market": request.query_params.get("market") or request.query_params.get("mandi", ""),
+            "quality_grade": request.query_params.get("quality_grade", "grade_b"),
+            "quantity_kg": request.query_params.get("quantity_kg", 500),
+            "include_trends": request.query_params.get("include_trends", "true"),
+        }
+        expected = request.query_params.get("expected_price_per_kg")
+        if expected not in (None, ""):
+            params["expected_price_per_kg"] = expected
+        return self._run(params)
+
+    def post(self, request):
+        return self._run(request.data)
