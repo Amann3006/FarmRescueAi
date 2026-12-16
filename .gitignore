@@ -1,4 +1,3 @@
-
 # ==========================================
 # PYTHON / DJANGO
 # ==========================================
@@ -39,25 +38,26 @@ backend/.venv/
 !frontend/.env.example
 
 # ==========================================
-# DJANGO GENERATED FILES
+# DJANGO GENERATED FILES & LOCAL DATABASES
 # ==========================================
 backend/media/
 backend/staticfiles/
 backend/*.log
-
-# Local databases
-backend/db.sqlite3
+backend/*.sqlite3
 backend/db.sqlite3-journal
 .pgdata/
 
 # ==========================================
-# NODE.JS / REACT / VITE
+# NODE.JS / REACT / VITE / TYPESCRIPT
 # ==========================================
 node_modules/
 frontend/node_modules/
 frontend/dist/
 frontend/dist-ssr/
 frontend/build/
+frontend/.vite/
+frontend/coverage/
+*.tsbuildinfo
 
 npm-debug.log*
 yarn-debug.log*
@@ -70,7 +70,7 @@ lerna-debug.log*
 .pnpm-store/
 
 # ==========================================
-# OS / EDITORS
+# OS / EDITORS / TEMP
 # ==========================================
 .DS_Store
 Thumbs.db
@@ -78,10 +78,6 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
-
-# ==========================================
-# LOGS / TEMPORARY FILES
-# ==========================================
 *.log
 *.tmp
 *.temp

@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-forest focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-forest focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
@@ -12,17 +12,17 @@ const buttonVariants = cva(
         secondary:
           "bg-brand-green text-white hover:bg-[#138A3E] shadow-sm active:scale-[0.99]",
         accent:
-          "bg-brand-lime text-brand-text hover:bg-[#93D826] shadow-sm active:scale-[0.99]",
+          "bg-amber-500 text-white hover:bg-amber-600 shadow-sm active:scale-[0.99]",
         outline:
           "border border-[#CBD6CE] bg-white text-brand-text hover:bg-brand-cream hover:border-brand-forest/40",
         ghost: "text-brand-text hover:bg-brand-forest/5",
         danger: "bg-brand-danger text-white hover:bg-red-700 shadow-sm",
       },
       size: {
-        sm: "h-9 px-3.5 text-xs",
-        md: "h-10 px-4 py-2",
-        lg: "h-12 px-6 text-base",
-        icon: "h-9 w-9",
+        sm: "min-h-[38px] px-3.5 py-1.5 text-xs",
+        md: "min-h-[44px] px-4 py-2.5 text-sm",
+        lg: "min-h-[48px] px-6 py-3 text-base",
+        icon: "h-10 w-10",
       },
     },
     defaultVariants: {
@@ -48,7 +48,10 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {...props}
       >
         {isLoading && (
-          <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <span
+            aria-hidden="true"
+            className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+          />
         )}
         {children}
       </button>

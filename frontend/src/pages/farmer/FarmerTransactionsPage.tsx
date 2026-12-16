@@ -61,8 +61,8 @@ export function FarmerTransactionsPage() {
 
   return (
     <AppShell
-      title="Sales & Logistics Management"
-      subtitle="Track accepted offers, transport expenses, net farmer earnings, and dispatch milestones"
+      title="Sales &amp; Pickup"
+      subtitle="Track accepted buyer deals, transport costs, your net earnings, and pickup steps"
     >
       {isLoading ? (
         <LoadingState message="Loading transactions..." />

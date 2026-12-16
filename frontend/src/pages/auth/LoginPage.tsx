@@ -100,29 +100,29 @@ export function LoginPage() {
 
             <div className="rounded-xl border border-[#E2E8E3] bg-brand-cream/70 p-3.5 text-xs">
               <p className="font-semibold text-brand-forest">
-                Quick Demo Credentials (Seeded Accounts):
+                Try a Demo Account (1-Tap Fill):
               </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => fillDemoAccount("farmer@farmrescue.demo", "FarmRescue#2026")}
-                  className="rounded-lg border border-[#CBD6CE] bg-white px-2.5 py-1 font-medium hover:bg-brand-lime/20"
+                  className="min-h-[40px] rounded-lg border border-[#CBD6CE] bg-white px-2.5 py-1.5 font-semibold text-brand-forest hover:bg-emerald-50"
                 >
-                  Farmer Demo
+                  Farmer
                 </button>
                 <button
                   type="button"
                   onClick={() => fillDemoAccount("buyer@farmrescue.demo", "FarmRescue#2026")}
-                  className="rounded-lg border border-[#CBD6CE] bg-white px-2.5 py-1 font-medium hover:bg-brand-lime/20"
+                  className="min-h-[40px] rounded-lg border border-[#CBD6CE] bg-white px-2.5 py-1.5 font-semibold text-brand-forest hover:bg-emerald-50"
                 >
-                  Buyer Demo
+                  Buyer
                 </button>
                 <button
                   type="button"
                   onClick={() => fillDemoAccount("admin@farmrescue.demo", "FarmRescue#2026")}
-                  className="rounded-lg border border-[#CBD6CE] bg-white px-2.5 py-1 font-medium hover:bg-brand-lime/20"
+                  className="min-h-[40px] rounded-lg border border-[#CBD6CE] bg-white px-2.5 py-1.5 font-semibold text-brand-forest hover:bg-emerald-50"
                 >
-                  Admin Demo
+                  Admin
                 </button>
               </div>
             </div>

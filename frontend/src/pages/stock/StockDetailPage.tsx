@@ -521,8 +521,8 @@ export function StockDetailPage() {
   if (user) {
     return (
       <AppShell
-        title="Stock Lot Details"
-        subtitle="Inspect produce quality, AI urgency evaluation, and auction status"
+        title="Harvest Lot Details"
+        subtitle="Check crop freshness, today's mandi rate, buyer matches, and auction offers"
       >
         {body}
       </AppShell>

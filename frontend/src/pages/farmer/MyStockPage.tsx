@@ -39,13 +39,13 @@ export function MyStockPage() {
 
   return (
     <AppShell
-      title="My Agricultural Stock"
-      subtitle="Manage your harvest lots, AI urgency assessments, and auctions"
+      title="My Harvest"
+      subtitle="See your listed crops, check freshness urgency, or start a buyer auction"
       actions={
         <Link to="/farmer/add-stock">
           <Button size="sm">
             <PlusCircle className="h-4 w-4" />
-            Add Stock
+            Sell New Crop
           </Button>
         </Link>
       }
@@ -108,7 +108,7 @@ export function MyStockPage() {
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Link to={`/stock/${lot.id}`} className="flex-1">
                     <Button variant="outline" size="sm" className="w-full">
-                      Details &amp; AI
+                      Open &amp; Sell
                     </Button>
                   </Link>
                   {lot.active_auction_id ? (

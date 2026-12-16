@@ -431,7 +431,7 @@ export function MandiMarketDashboard({
             })}
           </div>
 
-          <search>
+          <div role="search">
             <form
               onSubmit={handleApplyFilters}
               className="grid gap-3 rounded-2xl border border-[#E2E8E3] bg-brand-cream/55 p-4 sm:grid-cols-2 lg:grid-cols-6"
@@ -534,7 +534,7 @@ export function MandiMarketDashboard({
                 </div>
               </div>
             </form>
-          </search>
+          </div>
 
           {pricesData?.notice && (
             <div

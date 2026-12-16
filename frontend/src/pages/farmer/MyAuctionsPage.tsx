@@ -19,8 +19,8 @@ export function MyAuctionsPage() {
 
   return (
     <AppShell
-      title="My Auctions"
-      subtitle="Track live buyer bids, countdown timers, and accept winning offers"
+      title="Live Auctions"
+      subtitle="Check buyer offers, countdown timers, and accept the best price"
     >
       {isLoading ? (
         <LoadingState message="Loading your auctions..." />

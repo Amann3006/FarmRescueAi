@@ -7,13 +7,13 @@ import { Button } from "@/components/ui/Button";
 export function MarketPricesPage() {
   return (
     <AppShell
-      title="Government Mandi Prices & Trends"
-      subtitle="Search live AGMARKNET commodity rates, compare nearby mandis, and analyze price trends"
+      title="Mandi Prices"
+      subtitle="Check today's government mandi rates, compare nearby markets, and see price trends"
       actions={
         <Link to="/farmer/add-stock">
           <Button size="sm">
             <PlusCircle className="h-4 w-4" />
-            List Stock with Price Advice
+            Sell a Crop
           </Button>
         </Link>
       }

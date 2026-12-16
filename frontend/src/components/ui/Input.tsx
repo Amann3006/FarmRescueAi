@@ -10,7 +10,12 @@ export interface InputProps
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className, label, error, hint, id, ...props }, ref) => {
-    const inputId = id || props.name;
+    const generatedId = React.useId();
+    const inputId = id || props.name || generatedId;
+    const hintId = hint ? `${inputId}-hint` : undefined;
+    const errorId = error ? `${inputId}-error` : undefined;
+    const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
+
     return (
       <div className="space-y-1.5">
         {label && (
@@ -24,17 +29,26 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         <input
           id={inputId}
           ref={ref}
+          aria-invalid={error ? "true" : undefined}
+          aria-describedby={describedBy}
           className={cn(
-            "flex h-10 w-full rounded-lg border border-[#CBD6CE] bg-white px-3.5 py-2 text-sm text-brand-text placeholder:text-brand-muted/70 focus:border-brand-forest focus:outline-none focus:ring-2 focus:ring-brand-forest/20 disabled:cursor-not-allowed disabled:bg-stone-100",
-            error && "border-brand-danger focus:border-brand-danger focus:ring-brand-danger/20",
+            "flex min-h-[44px] w-full rounded-xl border border-[#CBD6CE] bg-white px-3.5 py-2.5 text-base text-brand-text placeholder:text-brand-muted/75 focus:border-brand-forest focus:outline-none focus:ring-2 focus:ring-brand-forest/20 disabled:cursor-not-allowed disabled:bg-stone-100 sm:text-sm",
+            error &&
+              "border-brand-danger focus:border-brand-danger focus:ring-brand-danger/20",
             className
           )}
           {...props}
         />
         {hint && !error && (
-          <p className="text-xs text-brand-muted">{hint}</p>
+          <p id={hintId} className="text-xs text-brand-muted">
+            {hint}
+          </p>
         )}
-        {error && <p className="text-xs font-medium text-brand-danger">{error}</p>}
+        {error && (
+          <p id={errorId} className="text-xs font-medium text-brand-danger">
+            {error}
+          </p>
+        )}
       </div>
     );
   }
@@ -45,11 +59,17 @@ export interface TextareaProps
   extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
   error?: string;
+  hint?: string;
 }
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ className, label, error, id, ...props }, ref) => {
-    const inputId = id || props.name;
+  ({ className, label, error, hint, id, ...props }, ref) => {
+    const generatedId = React.useId();
+    const inputId = id || props.name || generatedId;
+    const hintId = hint ? `${inputId}-hint` : undefined;
+    const errorId = error ? `${inputId}-error` : undefined;
+    const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
+
     return (
       <div className="space-y-1.5">
         {label && (
@@ -63,14 +83,25 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
         <textarea
           id={inputId}
           ref={ref}
+          aria-invalid={error ? "true" : undefined}
+          aria-describedby={describedBy}
           className={cn(
-            "flex min-h-[92px] w-full rounded-lg border border-[#CBD6CE] bg-white px-3.5 py-2.5 text-sm text-brand-text placeholder:text-brand-muted/70 focus:border-brand-forest focus:outline-none focus:ring-2 focus:ring-brand-forest/20",
+            "flex min-h-[100px] w-full rounded-xl border border-[#CBD6CE] bg-white px-3.5 py-2.5 text-base text-brand-text placeholder:text-brand-muted/75 focus:border-brand-forest focus:outline-none focus:ring-2 focus:ring-brand-forest/20 sm:text-sm",
             error && "border-brand-danger",
             className
           )}
           {...props}
         />
-        {error && <p className="text-xs font-medium text-brand-danger">{error}</p>}
+        {hint && !error && (
+          <p id={hintId} className="text-xs text-brand-muted">
+            {hint}
+          </p>
+        )}
+        {error && (
+          <p id={errorId} className="text-xs font-medium text-brand-danger">
+            {error}
+          </p>
+        )}
       </div>
     );
   }
@@ -81,11 +112,17 @@ export interface SelectProps
   extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
   error?: string;
+  hint?: string;
 }
 
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
-  ({ className, label, error, id, children, ...props }, ref) => {
-    const inputId = id || props.name;
+  ({ className, label, error, hint, id, children, ...props }, ref) => {
+    const generatedId = React.useId();
+    const inputId = id || props.name || generatedId;
+    const hintId = hint ? `${inputId}-hint` : undefined;
+    const errorId = error ? `${inputId}-error` : undefined;
+    const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
+
     return (
       <div className="space-y-1.5">
         {label && (
@@ -99,8 +136,10 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         <select
           id={inputId}
           ref={ref}
+          aria-invalid={error ? "true" : undefined}
+          aria-describedby={describedBy}
           className={cn(
-            "flex h-10 w-full rounded-lg border border-[#CBD6CE] bg-white px-3 py-2 text-sm text-brand-text focus:border-brand-forest focus:outline-none focus:ring-2 focus:ring-brand-forest/20",
+            "flex min-h-[44px] w-full rounded-xl border border-[#CBD6CE] bg-white px-3.5 py-2.5 text-base text-brand-text focus:border-brand-forest focus:outline-none focus:ring-2 focus:ring-brand-forest/20 sm:text-sm",
             error && "border-brand-danger",
             className
           )}
@@ -108,7 +147,16 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         >
           {children}
         </select>
-        {error && <p className="text-xs font-medium text-brand-danger">{error}</p>}
+        {hint && !error && (
+          <p id={hintId} className="text-xs text-brand-muted">
+            {hint}
+          </p>
+        )}
+        {error && (
+          <p id={errorId} className="text-xs font-medium text-brand-danger">
+            {error}
+          </p>
+        )}
       </div>
     );
   }

@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
+import { INDIAN_LANGUAGES, resolveLanguageCode } from "@/lib/indianLanguages";
 import { api, extractErrorMessage } from "@/services/api";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -12,6 +14,7 @@ import type { Farm, PaginatedResponse } from "@/types";
 
 export function ProfilePage() {
   const { user, refreshProfile } = useAuth();
+  const { language, setLanguage } = useLanguage();
   const qc = useQueryClient();
 
   const [fullName, setFullName] = useState(user?.full_name || "");
@@ -23,6 +26,9 @@ export function ProfilePage() {
     user?.farmer_profile?.state || user?.buyer_profile?.state || "Maharashtra"
   );
   const [village, setVillage] = useState(user?.farmer_profile?.village || "");
+  const [preferredLang, setPreferredLang] = useState(
+    resolveLanguageCode(user?.farmer_profile?.preferred_language) || language
+  );
   const [bio, setBio] = useState(user?.farmer_profile?.bio || "");
   const [payoutUpi, setPayoutUpi] = useState(
     user?.farmer_profile?.payout_upi_or_bank || ""
@@ -54,10 +60,15 @@ export function ProfilePage() {
         phone,
       };
       if (user?.role === "farmer") {
+        const langObj =
+          INDIAN_LANGUAGES.find((l) => l.code === preferredLang) ||
+          INDIAN_LANGUAGES[0];
+        setLanguage(langObj.code);
         payload.farmer_profile = {
           village,
           district,
           state,
+          preferred_language: langObj.name,
           bio,
           payout_upi_or_bank: payoutUpi,
         };
@@ -152,12 +163,28 @@ export function ProfilePage() {
                     onChange={(e) => setState(e.target.value)}
                   />
                 </div>
-                <Input
-                  label="Payout UPI / Bank Reference"
-                  value={payoutUpi}
-                  onChange={(e) => setPayoutUpi(e.target.value)}
-                  placeholder="farmer@upi"
-                />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input
+                    label="Payout UPI / Bank Reference"
+                    value={payoutUpi}
+                    onChange={(e) => setPayoutUpi(e.target.value)}
+                    placeholder="farmer@upi"
+                  />
+                  <Select
+                    label="Preferred Language (All India)"
+                    value={preferredLang}
+                    onChange={(e) => {
+                      setPreferredLang(e.target.value);
+                      setLanguage(e.target.value);
+                    }}
+                  >
+                    {INDIAN_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.nativeName} ({lang.name})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
                 <Textarea
                   label="Farm Bio & Practices"
                   value={bio}

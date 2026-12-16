@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { Menu, Sprout, X } from "lucide-react";
+import { LanguageSelector } from "@/components/shared/LanguageSelector";
 import { Button } from "@/components/ui/Button";
 
 export function PublicNavbar() {
@@ -40,6 +41,7 @@ export function PublicNavbar() {
         </nav>
 
         <div className="hidden items-center gap-2.5 md:flex">
+          <LanguageSelector />
           <Link to="/login">
             <Button variant="ghost" size="sm">
               Log in
@@ -57,14 +59,17 @@ export function PublicNavbar() {
           </Link>
         </div>
 
-        <button
-          type="button"
-          className="rounded-lg p-2 text-brand-text hover:bg-stone-100 md:hidden"
-          onClick={() => setMobileOpen(!mobileOpen)}
-          aria-label="Toggle navigation menu"
-        >
-          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
+        <div className="flex items-center gap-2 md:hidden">
+          <LanguageSelector compact />
+          <button
+            type="button"
+            className="rounded-lg p-2 text-brand-text hover:bg-stone-100"
+            onClick={() => setMobileOpen(!mobileOpen)}
+            aria-label="Toggle navigation menu"
+          >
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
       </div>
 
       {mobileOpen && (
