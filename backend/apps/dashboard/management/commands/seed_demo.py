@@ -8,9 +8,11 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.ai_engine.models import AuctionOutcome
 from apps.ai_engine.services.market_provider import ensure_sample_market_prices
+from apps.ai_engine.services.outcome_tracker import record_auction_outcome
 from apps.ai_engine.services.rescue_analyzer import analyze_and_save_stock
-from apps.auctions.models import Auction, Bid
+from apps.auctions.models import Auction, AuctionRegistration, Bid
 from apps.buyers.models import BuyerProfile, BuyerRequirement
 from apps.dashboard.models import PlatformSetting
 from apps.farmers.models import Farm, FarmerProfile
@@ -387,8 +389,19 @@ class Command(BaseCommand):
             current_highest_bid_per_kg=Decimal("17.50"),
             bid_count=2,
             start_time=now - timedelta(hours=3),
+            registration_deadline=now + timedelta(hours=12),
             end_time=now + timedelta(hours=18),
             status=Auction.Status.LIVE,
+        )
+        AuctionRegistration.objects.get_or_create(
+            auction=auction_tomato,
+            buyer=buyer1,
+            defaults={"status": AuctionRegistration.Status.APPROVED},
+        )
+        AuctionRegistration.objects.get_or_create(
+            auction=auction_tomato,
+            buyer=buyer2,
+            defaults={"status": AuctionRegistration.Status.APPROVED},
         )
         Bid.objects.create(
             auction=auction_tomato,
@@ -414,8 +427,14 @@ class Command(BaseCommand):
             current_highest_bid_per_kg=Decimal("21.50"),
             bid_count=1,
             start_time=now - timedelta(hours=2),
+            registration_deadline=now + timedelta(hours=24),
             end_time=now + timedelta(hours=36),
             status=Auction.Status.LIVE,
+        )
+        AuctionRegistration.objects.get_or_create(
+            auction=auction_onion,
+            buyer=buyer2,
+            defaults={"status": AuctionRegistration.Status.APPROVED},
         )
         Bid.objects.create(
             auction=auction_onion,
@@ -434,8 +453,14 @@ class Command(BaseCommand):
             current_highest_bid_per_kg=Decimal("35.00"),
             bid_count=1,
             start_time=now - timedelta(days=4),
+            registration_deadline=now - timedelta(days=3, hours=6),
             end_time=now - timedelta(days=3),
             status=Auction.Status.ACCEPTED,
+        )
+        AuctionRegistration.objects.get_or_create(
+            auction=auction_chili,
+            buyer=buyer1,
+            defaults={"status": AuctionRegistration.Status.APPROVED},
         )
         win_bid = Bid.objects.create(
             auction=auction_chili,
@@ -446,6 +471,7 @@ class Command(BaseCommand):
         )
         auction_chili.winning_bid = win_bid
         auction_chili.save(update_fields=["winning_bid"])
+        record_auction_outcome(auction_chili, outcome_status=AuctionOutcome.OutcomeStatus.SOLD)
 
         txn = Transaction.objects.create(
             farmer=farmer1,

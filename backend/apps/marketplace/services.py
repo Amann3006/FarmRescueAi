@@ -112,3 +112,103 @@ def compute_matches_for_listing(listing: StockListing) -> list[BuyerMatch]:
             )
             created_or_updated.append(match_obj)
     return sorted(created_or_updated, key=lambda m: m.match_score, reverse=True)
+
+
+def dispatch_rescue_notifications(
+    listing: StockListing,
+    *,
+    analysis=None,
+    matches: list[BuyerMatch] | None = None,
+    auction=None,
+) -> dict[str, int]:
+    """
+    Trigger URGENCY_ALERT for farmers and BUYER_MATCH for relevant buyers
+    when high/critical risk stock is analyzed or an auction is launched.
+    """
+    from apps.notifications.models import Notification, create_notification
+
+    if analysis is None:
+        analysis = listing.analyses.order_by("-created_at").first()
+    if matches is None:
+        matches = compute_matches_for_listing(listing)
+
+    farmer_alerts = 0
+    buyer_alerts = 0
+
+    is_high_risk = bool(
+        analysis
+        and (
+            analysis.urgency_level in ("high", "critical")
+            or analysis.unsold_risk_level in ("high", "critical")
+        )
+    )
+
+    stock_url = f"/stock/{listing.id}"
+    target_url = f"/auctions/{auction.id}" if auction is not None else stock_url
+
+    if is_high_risk and listing.status in (
+        StockListing.Status.ACTIVE,
+        StockListing.Status.UNDER_AUCTION,
+    ):
+        already_alerted = Notification.objects.filter(
+            user=listing.farmer.user,
+            notification_type=Notification.NotificationType.URGENCY_ALERT,
+            action_url=stock_url,
+            is_read=False,
+        ).exists()
+        if not already_alerted:
+            action_text = (
+                analysis.recommended_action_label
+                or analysis.recommended_selling_priority
+            )
+            create_notification(
+                user=listing.farmer.user,
+                notification_type=Notification.NotificationType.URGENCY_ALERT,
+                title=f"{analysis.urgency_level.capitalize()} rescue alert: {listing.crop_name}",
+                message=(
+                    f"Heuristic risk check scored {listing.quantity} {listing.unit} of {listing.crop_name} "
+                    f"at {analysis.unsold_risk_score}/100 unsold risk. Recommended: {action_text}."
+                ),
+                action_url=target_url,
+            )
+            farmer_alerts += 1
+
+    if listing.status in (
+        StockListing.Status.ACTIVE,
+        StockListing.Status.UNDER_AUCTION,
+    ):
+        min_score = 45 if (is_high_risk or auction is not None) else 65
+        for match in matches[:5]:
+            if match.match_score < min_score:
+                continue
+            buyer_user = match.buyer.user
+            already_notified = Notification.objects.filter(
+                user=buyer_user,
+                notification_type=Notification.NotificationType.BUYER_MATCH,
+                action_url=target_url,
+                is_read=False,
+            ).exists()
+            if already_notified:
+                continue
+            if auction is not None:
+                title = f"Matching auction open: {listing.crop_name} ({listing.quantity_in_kg} kg)"
+                msg = (
+                    f"{match.match_score}% match in {listing.district}, {listing.state}. "
+                    f"Register before deadline to bid (starts at ₹{auction.starting_bid_per_kg}/kg)."
+                )
+            else:
+                title = f"Urgent matching harvest: {listing.crop_name} in {listing.district}"
+                msg = (
+                    f"{match.match_score}% match ({listing.quantity_in_kg} kg, "
+                    f"{analysis.urgency_level if analysis else 'active'} priority) near {listing.district}."
+                )
+            create_notification(
+                user=buyer_user,
+                notification_type=Notification.NotificationType.BUYER_MATCH,
+                title=title,
+                message=msg,
+                action_url=target_url,
+            )
+            buyer_alerts += 1
+
+    return {"farmer_alerts": farmer_alerts, "buyer_alerts": buyer_alerts}

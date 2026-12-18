@@ -106,3 +106,71 @@ def test_suspended_user_cannot_login():
         format="json",
     )
     assert resp.status_code == 400
+
+
+@pytest.mark.django_db
+def test_partial_profile_update_and_suspended_token_blocked():
+    client = APIClient()
+    reg = client.post(
+        reverse("auth-register"),
+        {
+            "email": "partial_farmer@farm.in",
+            "password": "StrongPassword#2026",
+            "full_name": "Suresh Kale",
+            "role": "farmer",
+            "district": "Satara",
+            "state": "Maharashtra",
+        },
+        format="json",
+    )
+    assert reg.status_code == 201
+    token = reg.data["tokens"]["access"]
+
+    # Partial nested farmer_profile update without district must succeed
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+    patch_resp = client.patch(
+        reverse("auth-profile"),
+        {"farmer_profile": {"bio": "Organic tomato grower"}},
+        format="json",
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.data["farmer_profile"]["bio"] == "Organic tomato grower"
+    assert patch_resp.data["farmer_profile"]["district"] == "Satara"
+
+    # Suspending user blocks existing JWT on protected endpoints
+    user = User.objects.get(email="partial_farmer@farm.in")
+    user.is_suspended = True
+    user.save()
+    assert client.get(reverse("auth-profile")).status_code == 403
+
+
+@pytest.mark.django_db
+def test_logout_revokes_refresh_token():
+    client = APIClient()
+    reg = client.post(
+        reverse("auth-register"),
+        {
+            "email": "logout_user@farm.in",
+            "password": "StrongPassword#2026",
+            "full_name": "Logout User",
+            "role": "farmer",
+            "district": "Nashik",
+            "state": "Maharashtra",
+        },
+        format="json",
+    )
+    assert reg.status_code == 201
+    access = reg.data["tokens"]["access"]
+    refresh = reg.data["tokens"]["refresh"]
+
+    # Unauthenticated logout without Authorization header must fail with 401
+    unauth_logout = APIClient().post(reverse("auth-logout"), {"refresh": refresh}, format="json")
+    assert unauth_logout.status_code == 401
+
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+    logout_resp = client.post(reverse("auth-logout"), {"refresh": refresh}, format="json")
+    assert logout_resp.status_code == 200
+
+    # Revoked refresh token cannot be used to mint a new access token
+    refresh_resp = APIClient().post(reverse("auth-refresh"), {"refresh": refresh}, format="json")
+    assert refresh_resp.status_code == 401

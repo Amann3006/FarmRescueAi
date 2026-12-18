@@ -5,6 +5,7 @@ from .views import (
     MarketAnalysisView,
     MarketPriceListView,
     MarketTrendView,
+    OutcomeListView,
     RecommendPriceView,
     StockAnalysisDetailView,
 )
@@ -20,4 +21,5 @@ urlpatterns = [
     path("market-prices/", MarketPriceListView.as_view(), name="ai-market-prices"),
     path("market-trends/", MarketTrendView.as_view(), name="ai-market-trends"),
     path("market-analysis/", MarketAnalysisView.as_view(), name="ai-market-analysis"),
+    path("outcomes/", OutcomeListView.as_view(), name="ai-outcomes"),
 ]

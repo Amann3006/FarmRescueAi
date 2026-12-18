@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CheckCircle2, ShoppingBag } from "lucide-react";
@@ -6,18 +7,22 @@ import { AppShell } from "@/components/layout/AppShell";
 import { StatusBadge } from "@/components/shared/UrgencyBadge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import { EmptyState, LoadingState } from "@/components/ui/States";
+import { EmptyState, ErrorState, LoadingState, Pagination } from "@/components/ui/States";
 import { formatDate, formatINR } from "@/lib/utils";
 import type { PaginatedResponse, TransactionRecord } from "@/types";
 
 export function PurchaseHistoryPage() {
   const qc = useQueryClient();
+  const [page, setPage] = useState(1);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["buyer-purchases"],
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["buyer-purchases", page],
     queryFn: async () =>
-      (await api.get<PaginatedResponse<TransactionRecord>>("/transactions/"))
-        .data,
+      (
+        await api.get<PaginatedResponse<TransactionRecord>>("/transactions/", {
+          params: { page },
+        })
+      ).data,
   });
 
   const confirmDeliveryMutation = useMutation({
@@ -40,6 +45,8 @@ export function PurchaseHistoryPage() {
     >
       {isLoading ? (
         <LoadingState message="Loading purchase history..." />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
       ) : !data?.results?.length ? (
         <EmptyState
           icon={<ShoppingBag className="h-6 w-6" />}
@@ -114,6 +121,11 @@ export function PurchaseHistoryPage() {
               </CardContent>
             </Card>
           ))}
+          <Pagination
+            page={page}
+            totalCount={data.count}
+            onPageChange={setPage}
+          />
         </div>
       )}
     </AppShell>

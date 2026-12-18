@@ -81,33 +81,55 @@ const STEPS = [
   { id: 4, title: "Your Price" },
 ];
 
-const stockSchema = z.object({
-  crop_name: z.string().min(2, "Please enter the crop name"),
-  category: z.string().optional(),
-  farm: z.string().optional(),
-  quantity: z.string().min(1, "Please enter how much harvest you have"),
-  unit: z.enum(["kg", "quintal", "ton", "crate"]),
-  quality_grade: z.enum(["grade_a", "grade_b", "processing"]),
-  harvest_date: z.string().min(1, "Please select the harvest date"),
-  preferred_pickup_date: z.string().optional(),
-  location_name: z.string().min(2, "Please enter your village or pickup spot"),
-  district: z.string().min(2, "Please enter your district"),
-  state: z.string().min(2, "Please enter your state"),
-  expected_price_per_kg: z.string().min(1, "Please enter your asking price"),
-  minimum_acceptable_price: z
-    .string()
-    .min(1, "Please enter the lowest price you accept"),
-  storage_conditions: z.string().min(2, "Please describe how it is stored"),
-  storage_temperature_c: z.string().optional(),
-  storage_humidity_pct: z.string().optional(),
-  contact_preference: z.enum([
-    "platform_and_phone",
-    "platform_only",
-    "phone_morning",
-  ]),
-  status: z.enum(["draft", "active"]),
-  description: z.string().optional(),
-});
+const stockSchema = z
+  .object({
+    crop_name: z.string().trim().min(2, "Please enter the crop name"),
+    category: z.string().optional(),
+    farm: z.string().optional(),
+    quantity: z
+      .string()
+      .min(1, "Please enter how much harvest you have")
+      .refine((v) => Number(v) > 0, "Quantity must be greater than zero"),
+    unit: z.enum(["kg", "quintal", "ton", "crate"]),
+    quality_grade: z.enum(["grade_a", "grade_b", "processing"]),
+    harvest_date: z.string().min(1, "Please select the harvest date"),
+    preferred_pickup_date: z.string().optional(),
+    location_name: z
+      .string()
+      .trim()
+      .min(2, "Please enter your village or pickup spot"),
+    district: z.string().trim().min(2, "Please enter your district"),
+    state: z.string().trim().min(2, "Please enter your state"),
+    expected_price_per_kg: z
+      .string()
+      .min(1, "Please enter your asking price")
+      .refine((v) => Number(v) > 0, "Asking price must be greater than zero"),
+    minimum_acceptable_price: z
+      .string()
+      .min(1, "Please enter the lowest price you accept")
+      .refine((v) => Number(v) > 0, "Minimum price must be greater than zero"),
+    storage_conditions: z
+      .string()
+      .trim()
+      .min(2, "Please describe how it is stored"),
+    storage_temperature_c: z.string().optional(),
+    storage_humidity_pct: z.string().optional(),
+    contact_preference: z.enum([
+      "platform_and_phone",
+      "platform_only",
+      "phone_morning",
+    ]),
+    status: z.enum(["draft", "active"]),
+    description: z.string().optional(),
+  })
+  .refine(
+    (data) =>
+      Number(data.minimum_acceptable_price) <= Number(data.expected_price_per_kg),
+    {
+      message: "Lowest acceptable price cannot exceed your target price",
+      path: ["minimum_acceptable_price"],
+    }
+  );
 
 type StockForm = z.infer<typeof stockSchema>;
 
@@ -320,15 +342,31 @@ export function AddStockPage() {
         toast.success("Harvest listing updated.");
       } else {
         listing = (await api.post<StockListing>("/stock/", payload)).data;
+        let secondaryWarning = false;
         if (imageFile) {
-          const fd = new FormData();
-          fd.append("image", imageFile);
-          await api.post(`/stock/${listing.id}/upload-image/`, fd, {
-            headers: { "Content-Type": "multipart/form-data" },
-          });
+          try {
+            const fd = new FormData();
+            fd.append("image", imageFile);
+            await api.post(`/stock/${listing.id}/upload-image/`, fd, {
+              headers: { "Content-Type": "multipart/form-data" },
+            });
+          } catch (imgErr) {
+            secondaryWarning = true;
+            toast.warning(
+              `Listing created, but photo upload failed: ${extractErrorMessage(imgErr)}`
+            );
+          }
         }
-        await api.post("/ai/analyze-stock/", { stock_listing_id: listing.id });
-        toast.success("Harvest listed and checked by AI Helper!");
+        try {
+          await api.post("/ai/analyze-stock/", { stock_listing_id: listing.id });
+        } catch {
+          secondaryWarning = true;
+        }
+        if (!secondaryWarning) {
+          toast.success("Harvest listed and checked by AI Helper!");
+        } else {
+          toast.success("Harvest listed! You can re-run AI check from the lot page.");
+        }
       }
       navigate(`/stock/${listing.id}`);
     } catch (err) {

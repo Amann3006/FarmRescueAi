@@ -22,6 +22,7 @@ class IsFarmer(permissions.BasePermission):
         return bool(
             user
             and user.is_authenticated
+            and user.is_active
             and not user.is_suspended
             and user.role == "farmer"
         )
@@ -35,6 +36,7 @@ class IsBuyer(permissions.BasePermission):
         return bool(
             user
             and user.is_authenticated
+            and user.is_active
             and not user.is_suspended
             and user.role == "buyer"
         )
@@ -48,5 +50,7 @@ class IsAdminUserRole(permissions.BasePermission):
         return bool(
             user
             and user.is_authenticated
+            and user.is_active
+            and not user.is_suspended
             and (user.role == "admin" or user.is_staff)
         )

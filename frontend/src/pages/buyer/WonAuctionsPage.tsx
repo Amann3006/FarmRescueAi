@@ -6,17 +6,17 @@ import { AppShell } from "@/components/layout/AppShell";
 import { StatusBadge } from "@/components/shared/UrgencyBadge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import { EmptyState, LoadingState } from "@/components/ui/States";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { formatINR } from "@/lib/utils";
 import type { Auction, PaginatedResponse } from "@/types";
 
 export function WonAuctionsPage() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["buyer-won-auctions"],
     queryFn: async () =>
       (
         await api.get<PaginatedResponse<Auction>>(
-          "/auctions/?mine=true&status=accepted"
+          "/auctions/?won=true"
         )
       ).data,
   });
@@ -28,6 +28,8 @@ export function WonAuctionsPage() {
     >
       {isLoading ? (
         <LoadingState message="Loading won auctions..." />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
       ) : !data?.results?.length ? (
         <EmptyState
           icon={<Trophy className="h-6 w-6" />}
@@ -57,8 +59,15 @@ export function WonAuctionsPage() {
                 <p className="text-xs text-brand-muted">
                   Winning Bid:{" "}
                   <strong className="text-brand-text">
-                    {formatINR(auc.current_highest_bid_per_kg)}/kg
-                  </strong>{" "}
+                    {formatINR(
+                      auc.winning_bid_amount_per_kg ||
+                        auc.current_highest_bid_per_kg
+                    )}
+                    /kg
+                  </strong>
+                  {auc.winning_bid_total_amount
+                    ? ` (Total ${formatINR(auc.winning_bid_total_amount)})`
+                    : ""}{" "}
                   • Farmer: {auc.stock_summary.farmer_name}
                 </p>
                 <div className="flex gap-2">

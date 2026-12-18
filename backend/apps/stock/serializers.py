@@ -112,7 +112,8 @@ class StockListingSerializer(serializers.ModelSerializer):
 
     def get_latest_analysis(self, obj):
         if hasattr(obj, "analyses"):
-            latest = obj.analyses.order_by("-created_at").first()
+            analyses = list(obj.analyses.all())
+            latest = max(analyses, key=lambda a: a.created_at) if analyses else None
             if latest:
                 from apps.ai_engine.serializers import StockAnalysisSerializer
 
@@ -121,11 +122,9 @@ class StockListingSerializer(serializers.ModelSerializer):
 
     def get_active_auction_id(self, obj):
         if hasattr(obj, "auctions"):
-            auction = (
-                obj.auctions.filter(status__in=["scheduled", "live", "closed"])
-                .order_by("-created_at")
-                .first()
-            )
+            active_statuses = {"scheduled", "live", "closed"}
+            eligible = [a for a in obj.auctions.all() if a.status in active_statuses]
+            auction = max(eligible, key=lambda a: a.created_at) if eligible else None
             return auction.id if auction else None
         return None
 

@@ -216,5 +216,5 @@ class LoginSerializer(serializers.Serializer):
 class ProfileUpdateSerializer(serializers.Serializer):
     full_name = serializers.CharField(max_length=150, required=False)
     phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
-    farmer_profile = FarmerProfileSerializer(required=False)
-    buyer_profile = BuyerProfileSerializer(required=False)
+    farmer_profile = FarmerProfileSerializer(required=False, partial=True)
+    buyer_profile = BuyerProfileSerializer(required=False, partial=True)

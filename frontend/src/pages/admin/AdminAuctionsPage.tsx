@@ -5,12 +5,12 @@ import { AppShell } from "@/components/layout/AppShell";
 import { StatusBadge } from "@/components/shared/UrgencyBadge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import { LoadingState } from "@/components/ui/States";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { formatDateTime, formatINR } from "@/lib/utils";
 import type { Auction, TransactionRecord } from "@/types";
 
 export function AdminAuctionsPage() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-auctions"],
     queryFn: async () =>
       (await api.get<Auction[]>("/dashboard/admin/auctions/")).data,
@@ -23,6 +23,13 @@ export function AdminAuctionsPage() {
     >
       {isLoading ? (
         <LoadingState message="Loading auctions..." />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
+      ) : !data?.length ? (
+        <EmptyState
+          title="No auctions found"
+          description="Platform auctions will appear here once farmers launch them."
+        />
       ) : (
         <div className="space-y-3">
           {(data || []).map((auc) => (
@@ -60,7 +67,7 @@ export function AdminAuctionsPage() {
 }
 
 export function AdminTransactionsPage() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-transactions"],
     queryFn: async () =>
       (await api.get<TransactionRecord[]>("/dashboard/admin/transactions/"))
@@ -74,6 +81,13 @@ export function AdminTransactionsPage() {
     >
       {isLoading ? (
         <LoadingState message="Loading transactions..." />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
+      ) : !data?.length ? (
+        <EmptyState
+          title="No transactions found"
+          description="Verified trade settlements will appear here."
+        />
       ) : (
         <div className="space-y-3">
           {(data || []).map((txn) => (

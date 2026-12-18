@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
@@ -40,6 +40,29 @@ export function ProfilePage() {
   const [cropsCsv, setCropsCsv] = useState(
     (user?.buyer_profile?.preferred_crops || []).join(", ")
   );
+
+  useEffect(() => {
+    if (!user) return;
+    setFullName(user.full_name || "");
+    setPhone(user.phone || "");
+    setDistrict(
+      user.farmer_profile?.district || user.buyer_profile?.district || ""
+    );
+    setState(
+      user.farmer_profile?.state || user.buyer_profile?.state || "Maharashtra"
+    );
+    setVillage(user.farmer_profile?.village || "");
+    if (user.farmer_profile?.preferred_language) {
+      setPreferredLang(
+        resolveLanguageCode(user.farmer_profile.preferred_language)
+      );
+    }
+    setBio(user.farmer_profile?.bio || "");
+    setPayoutUpi(user.farmer_profile?.payout_upi_or_bank || "");
+    setBusinessName(user.buyer_profile?.business_name || "");
+    setCity(user.buyer_profile?.city || "");
+    setCropsCsv((user.buyer_profile?.preferred_crops || []).join(", "));
+  }, [user]);
 
   // Farms management for farmers
   const [farmName, setFarmName] = useState("");
@@ -227,7 +250,24 @@ export function ProfilePage() {
             )}
 
             <Button
-              onClick={() => saveProfileMutation.mutate()}
+              onClick={() => {
+                if (!fullName.trim()) {
+                  toast.error("Full name is required.");
+                  return;
+                }
+                if (user?.role === "farmer" && !district.trim()) {
+                  toast.error("District is required.");
+                  return;
+                }
+                if (
+                  user?.role === "buyer" &&
+                  (!businessName.trim() || !city.trim() || !district.trim())
+                ) {
+                  toast.error("Business name, city, and district are required.");
+                  return;
+                }
+                saveProfileMutation.mutate();
+              }}
               isLoading={saveProfileMutation.isPending}
             >
               Save Changes

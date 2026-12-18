@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input, Select, Textarea } from "@/components/ui/Input";
-import { LoadingState } from "@/components/ui/States";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { formatINR } from "@/lib/utils";
 import type { BuyerRequirement, PaginatedResponse } from "@/types";
 
@@ -22,7 +22,7 @@ export function BuyerRequirementsPage() {
   const [maxPrice, setMaxPrice] = useState("");
   const [notes, setNotes] = useState("");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["buyer-requirements"],
     queryFn: async () =>
       (
@@ -125,7 +125,21 @@ export function BuyerRequirementsPage() {
               className="w-full"
               disabled={!cropName.trim()}
               isLoading={createMutation.isPending}
-              onClick={() => createMutation.mutate()}
+              onClick={() => {
+                if (Number(minQty) <= 0 || Number(maxQty) <= 0) {
+                  toast.error("Quantities must be greater than zero.");
+                  return;
+                }
+                if (Number(minQty) > Number(maxQty)) {
+                  toast.error("Max quantity must be greater than or equal to min quantity.");
+                  return;
+                }
+                if (maxPrice && Number(maxPrice) <= 0) {
+                  toast.error("Target ceiling price must be greater than zero.");
+                  return;
+                }
+                createMutation.mutate();
+              }}
             >
               <Plus className="h-4 w-4" />
               Save Requirement
@@ -136,8 +150,15 @@ export function BuyerRequirementsPage() {
         <div className="space-y-3 lg:col-span-7">
           {isLoading ? (
             <LoadingState message="Loading requirements..." />
+          ) : isError ? (
+            <ErrorState onRetry={() => refetch()} />
+          ) : !data?.results?.length ? (
+            <EmptyState
+              title="No procurement requirements yet"
+              description="Add your crop, volume, and target ceiling price on the left to get matched with farmers."
+            />
           ) : (
-            (data?.results || []).map((req) => (
+            data.results.map((req) => (
               <Card key={req.id}>
                 <CardContent className="flex items-start justify-between gap-4 p-4">
                   <div className="space-y-1">

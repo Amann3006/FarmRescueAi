@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -7,18 +8,22 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import { EmptyState, LoadingState } from "@/components/ui/States";
+import { EmptyState, ErrorState, LoadingState, Pagination } from "@/components/ui/States";
 import { formatDateTime } from "@/lib/utils";
 import type { NotificationItem, PaginatedResponse } from "@/types";
 
 export function NotificationsPage() {
   const qc = useQueryClient();
+  const [page, setPage] = useState(1);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["notifications-list"],
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["notifications-list", page],
     queryFn: async () =>
-      (await api.get<PaginatedResponse<NotificationItem>>("/notifications/"))
-        .data,
+      (
+        await api.get<PaginatedResponse<NotificationItem>>("/notifications/", {
+          params: { page },
+        })
+      ).data,
   });
 
   const markReadMutation = useMutation({
@@ -56,6 +61,8 @@ export function NotificationsPage() {
     >
       {isLoading ? (
         <LoadingState message="Loading notifications..." />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
       ) : !data?.results?.length ? (
         <EmptyState
           icon={<Bell className="h-6 w-6" />}
@@ -108,6 +115,11 @@ export function NotificationsPage() {
               </CardContent>
             </Card>
           ))}
+          <Pagination
+            page={page}
+            totalCount={data.count}
+            onPageChange={setPage}
+          />
         </div>
       )}
     </AppShell>

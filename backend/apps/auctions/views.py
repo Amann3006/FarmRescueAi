@@ -4,26 +4,38 @@ import logging
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import permissions, status, viewsets
+from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
-from apps.accounts.permissions import IsBuyer, IsFarmer
+from apps.accounts.permissions import IsActiveNonSuspended, IsBuyer, IsFarmer
+from apps.ai_engine.models import AuctionOutcome
+from apps.ai_engine.services.outcome_tracker import record_auction_outcome
 from apps.buyers.models import BuyerProfile
+from apps.marketplace.services import dispatch_rescue_notifications
 from apps.notifications.models import Notification, create_notification
 from apps.stock.models import StockListing
 from apps.transactions.models import Delivery, Transaction
 from apps.transactions.serializers import TransactionSerializer
 
-from .models import Auction, Bid
+from .models import Auction, AuctionRegistration, Bid
 from .serializers import (
     AuctionCreateSerializer,
+    AuctionRegistrationCreateSerializer,
+    AuctionRegistrationSerializer,
     AuctionSerializer,
     BidSerializer,
     PlaceBidSerializer,
+)
+from .services import (
+    check_buyer_auction_eligibility,
+    finalize_closed_auction,
+    is_buyer_registered_for_auction,
+    sync_auction_lifecycles,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,7 +60,12 @@ class BidRateThrottle(UserRateThrottle):
     scope = "bid"
 
 
-class AuctionViewSet(viewsets.ModelViewSet):
+class AuctionViewSet(
+    mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.ListModelMixin,
+    viewsets.GenericViewSet,
+):
     serializer_class = AuctionSerializer
     filterset_fields = ["status"]
 
@@ -57,16 +74,30 @@ class AuctionViewSet(viewsets.ModelViewSet):
             return [permissions.AllowAny()]
         if self.action == "create":
             return [IsFarmer()]
-        if self.action == "bid":
+        if self.action in ("bid", "my_bids", "register"):
             return [IsBuyer()]
-        return [permissions.IsAuthenticated()]
+        return [IsActiveNonSuspended()]
 
     def get_queryset(self):
         qs = Auction.objects.select_related(
-            "stock_listing", "stock_listing__farmer__user", "farmer__user", "winning_bid__buyer"
-        ).prefetch_related("stock_listing__images", "stock_listing__analyses")
-        mine = self.request.query_params.get("mine")
+            "stock_listing",
+            "stock_listing__farmer__user",
+            "farmer__user",
+            "winning_bid__buyer",
+            "transaction",
+        ).prefetch_related(
+            "stock_listing__images",
+            "stock_listing__analyses",
+            "registrations__buyer",
+        )
         user = self.request.user
+        won = self.request.query_params.get("won")
+        if won == "true" and user.is_authenticated and user.role == "buyer":
+            return qs.filter(
+                status=Auction.Status.ACCEPTED,
+                winning_bid__buyer__user=user,
+            )
+        mine = self.request.query_params.get("mine")
         if mine == "true" and user.is_authenticated:
             if user.role == "farmer":
                 return qs.filter(farmer__user=user)
@@ -75,19 +106,12 @@ class AuctionViewSet(viewsets.ModelViewSet):
         return qs
 
     def list(self, request, *args, **kwargs):
-        # Sync expired live auctions cleanly
-        now = timezone.now()
-        Auction.objects.filter(
-            status=Auction.Status.SCHEDULED, start_time__lte=now
-        ).update(status=Auction.Status.LIVE)
-        Auction.objects.filter(
-            status=Auction.Status.LIVE, end_time__lte=now
-        ).update(status=Auction.Status.CLOSED)
+        sync_auction_lifecycles()
         return super().list(request, *args, **kwargs)
 
     def retrieve(self, request, *args, **kwargs):
+        sync_auction_lifecycles()
         instance = self.get_object()
-        instance.sync_time_status()
         data = self.get_serializer(instance).data
         data["bids"] = BidSerializer(instance.bids.all()[:50], many=True).data
         return Response(data)
@@ -98,11 +122,15 @@ class AuctionViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        listing = StockListing.objects.select_for_update().get(
-            id=data["stock_listing"].id
+        listing = get_object_or_404(
+            StockListing.objects.select_for_update(), id=data["stock_listing"].id
         )
         if listing.farmer.user != request.user:
             raise PermissionDenied("You can only create auctions for your own stock.")
+        if listing.is_flagged:
+            raise ValidationError(
+                "Flagged listings cannot be put into an auction until cleared by an administrator."
+            )
         if listing.status not in (
             StockListing.Status.ACTIVE,
             StockListing.Status.DRAFT,
@@ -129,15 +157,106 @@ class AuctionViewSet(viewsets.ModelViewSet):
             minimum_acceptable_bid_per_kg=data["minimum_acceptable_bid_per_kg"],
             min_bid_increment=data["min_bid_increment"],
             start_time=data["start_time"],
+            registration_deadline=data["registration_deadline"],
             end_time=data["end_time"],
+            require_verified_buyer=data.get("require_verified_buyer", False),
             status=initial_status,
         )
         listing.status = StockListing.Status.UNDER_AUCTION
         listing.save(update_fields=["status", "updated_at"])
 
+        dispatch_rescue_notifications(listing, auction=auction)
+
         return Response(
             AuctionSerializer(auction, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["post"], url_path="register")
+    @transaction.atomic
+    def register(self, request, pk=None):
+        buyer_profile = getattr(request.user, "buyer_profile", None)
+        auction = get_object_or_404(
+            Auction.objects.select_for_update().select_related(
+                "stock_listing", "farmer__user"
+            ),
+            pk=pk,
+        )
+        was_live = auction.status == Auction.Status.LIVE
+        if auction.sync_time_status() and was_live and auction.status == Auction.Status.CLOSED:
+            finalize_closed_auction(auction)
+
+        if auction.status not in (Auction.Status.SCHEDULED, Auction.Status.LIVE):
+            raise ValidationError(
+                f"Auction registration is closed (current status: {auction.get_status_display()})."
+            )
+
+        now = timezone.now()
+        if now >= auction.end_time:
+            raise ValidationError("Auction has already ended.")
+        if auction.registration_deadline and now > auction.registration_deadline:
+            raise ValidationError(
+                "The registration deadline for this auction has passed."
+            )
+
+        eligible, reason = check_buyer_auction_eligibility(auction, buyer_profile)
+        if not eligible:
+            raise PermissionDenied(reason)
+
+        ser = AuctionRegistrationCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+
+        reg, created = AuctionRegistration.objects.get_or_create(
+            auction=auction,
+            buyer=buyer_profile,
+            defaults={
+                "status": AuctionRegistration.Status.APPROVED,
+                "notes": ser.validated_data.get("notes", ""),
+            },
+        )
+        if not created and reg.status != AuctionRegistration.Status.APPROVED:
+            reg.status = AuctionRegistration.Status.APPROVED
+            reg.notes = ser.validated_data.get("notes", reg.notes)
+            reg.save(update_fields=["status", "notes"])
+
+        _broadcast_auction_event(
+            auction.id,
+            "buyer_registered",
+            {
+                "auction_id": auction.id,
+                "registrations_count": auction.registrations.filter(
+                    status=AuctionRegistration.Status.APPROVED
+                ).count(),
+            },
+        )
+        return Response(
+            AuctionRegistrationSerializer(reg).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=["get"], url_path="registrations")
+    def registrations(self, request, pk=None):
+        auction = self.get_object()
+        is_owner_or_admin = (
+            request.user.role == "admin"
+            or request.user.is_staff
+            or auction.farmer.user_id == request.user.id
+        )
+        approved = auction.registrations.select_related("buyer").filter(
+            status=AuctionRegistration.Status.APPROVED
+        )
+        if is_owner_or_admin:
+            return Response(AuctionRegistrationSerializer(approved, many=True).data)
+        buyer_profile = getattr(request.user, "buyer_profile", None)
+        own = approved.filter(buyer=buyer_profile) if buyer_profile else approved.none()
+        return Response(
+            {
+                "count": approved.count(),
+                "is_registered": own.exists(),
+                "my_registration": AuctionRegistrationSerializer(own.first()).data
+                if own.exists()
+                else None,
+            }
         )
 
     @action(
@@ -157,10 +276,15 @@ class AuctionViewSet(viewsets.ModelViewSet):
         amount_per_kg = serializer.validated_data["amount_per_kg"]
         notes = serializer.validated_data["notes"]
 
-        auction = Auction.objects.select_for_update().select_related(
-            "stock_listing", "farmer__user"
-        ).get(pk=pk)
-        auction.sync_time_status()
+        auction = get_object_or_404(
+            Auction.objects.select_for_update().select_related(
+                "stock_listing", "farmer__user"
+            ),
+            pk=pk,
+        )
+        was_live = auction.status == Auction.Status.LIVE
+        if auction.sync_time_status() and was_live and auction.status == Auction.Status.CLOSED:
+            finalize_closed_auction(auction)
 
         if auction.status != Auction.Status.LIVE:
             return Response(
@@ -174,8 +298,14 @@ class AuctionViewSet(viewsets.ModelViewSet):
         if now < auction.start_time or now >= auction.end_time:
             raise ValidationError("Auction is outside its active bidding window.")
 
-        if auction.farmer.user == request.user:
-            raise PermissionDenied("Farmers cannot bid on their own auction.")
+        eligible, reason = check_buyer_auction_eligibility(auction, buyer_profile)
+        if not eligible:
+            raise PermissionDenied(reason)
+
+        if not is_buyer_registered_for_auction(auction, buyer_profile):
+            raise PermissionDenied(
+                "You must register for this auction before placing a bid."
+            )
 
         min_permitted = max(
             auction.starting_bid_per_kg, auction.minimum_acceptable_bid_per_kg
@@ -264,7 +394,12 @@ class AuctionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="close")
     @transaction.atomic
     def close(self, request, pk=None):
-        auction = Auction.objects.select_for_update().get(pk=pk)
+        auction = get_object_or_404(
+            Auction.objects.select_for_update().select_related(
+                "stock_listing", "farmer__user"
+            ),
+            pk=pk,
+        )
         if (
             request.user.role != "admin"
             and auction.farmer.user != request.user
@@ -272,8 +407,10 @@ class AuctionViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Only the owning farmer or admin can close this auction.")
         if auction.status in (Auction.Status.ACCEPTED, Auction.Status.CANCELLED):
             raise ValidationError("Auction is already finalized.")
-        auction.status = Auction.Status.CLOSED
-        auction.save(update_fields=["status", "updated_at"])
+        if auction.status != Auction.Status.CLOSED:
+            auction.status = Auction.Status.CLOSED
+            auction.save(update_fields=["status", "updated_at"])
+            finalize_closed_auction(auction)
         _broadcast_auction_event(
             auction.id,
             "auction_closed",
@@ -284,9 +421,12 @@ class AuctionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="accept-bid")
     @transaction.atomic
     def accept_bid(self, request, pk=None):
-        auction = Auction.objects.select_for_update().select_related(
-            "stock_listing", "farmer__user"
-        ).get(pk=pk)
+        auction = get_object_or_404(
+            Auction.objects.select_for_update().select_related(
+                "stock_listing", "farmer__user"
+            ),
+            pk=pk,
+        )
         if (
             request.user.role != "admin"
             and auction.farmer.user != request.user
@@ -297,20 +437,23 @@ class AuctionViewSet(viewsets.ModelViewSet):
         if auction.status == Auction.Status.CANCELLED:
             raise ValidationError("Cancelled auctions cannot accept bids.")
 
-        bid_id = request.data.get("bid_id")
-        if bid_id:
-            bid_obj = auction.bids.select_related("buyer__user").filter(id=bid_id).first()
-            if not bid_obj:
-                raise ValidationError("Selected bid does not belong to this auction.")
-        else:
-            bid_obj = auction.bids.select_related("buyer__user").first()
-            if not bid_obj:
-                raise ValidationError("There are no bids on this auction to accept.")
+        highest_bid = auction.get_highest_eligible_bid()
+        if not highest_bid:
+            if auction.bids.exists():
+                raise ValidationError(
+                    f"No bid meets the minimum acceptable reserve price ₹{auction.minimum_acceptable_bid_per_kg}/kg."
+                )
+            raise ValidationError("There are no bids on this auction to accept.")
 
-        if bid_obj.amount_per_kg < auction.minimum_acceptable_bid_per_kg:
+        bid_id = request.data.get("bid_id")
+        if bid_id is not None and str(bid_id) != str(highest_bid.id):
+            selected = auction.bids.filter(id=bid_id).first()
+            if not selected:
+                raise ValidationError("Selected bid does not belong to this auction.")
             raise ValidationError(
-                f"Bid ₹{bid_obj.amount_per_kg}/kg is below minimum acceptable price ₹{auction.minimum_acceptable_bid_per_kg}/kg."
+                f"Auction rules require awarding to the highest eligible bidder (Bid #{highest_bid.id} at ₹{highest_bid.amount_per_kg}/kg). Arbitrary lower bidders cannot be selected."
             )
+        bid_obj = highest_bid
 
         bid_obj.is_winning = True
         bid_obj.save(update_fields=["is_winning"])
@@ -337,6 +480,7 @@ class AuctionViewSet(viewsets.ModelViewSet):
             status=Transaction.Status.BID_ACCEPTED,
         )
         Delivery.objects.create(transaction=txn)
+        record_auction_outcome(auction, outcome_status=AuctionOutcome.OutcomeStatus.SOLD)
 
         create_notification(
             user=bid_obj.buyer.user,

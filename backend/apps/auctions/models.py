@@ -32,7 +32,9 @@ class Auction(models.Model):
     )
     bid_count = models.PositiveIntegerField(default=0)
     start_time = models.DateTimeField(default=timezone.now, db_index=True)
+    registration_deadline = models.DateTimeField(null=True, blank=True, db_index=True)
     end_time = models.DateTimeField(db_index=True)
+    require_verified_buyer = models.BooleanField(default=False)
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.LIVE, db_index=True
     )
@@ -66,8 +68,47 @@ class Auction(models.Model):
             self.save(update_fields=["status", "updated_at"])
         return changed
 
+    def get_highest_eligible_bid(self):
+        """Return the highest bid meeting the reserve price (tie-broken by earliest time)."""
+        return (
+            self.bids.select_related("buyer__user")
+            .filter(
+                amount_per_kg__gte=self.minimum_acceptable_bid_per_kg,
+                buyer__user__is_active=True,
+                buyer__user__is_suspended=False,
+            )
+            .order_by("-amount_per_kg", "created_at")
+            .first()
+        )
+
     def __str__(self):
         return f"Auction #{self.id}: {self.stock_listing.crop_name} [{self.status}]"
+
+
+class AuctionRegistration(models.Model):
+    class Status(models.TextChoices):
+        APPROVED = "approved", "Registered & Eligible"
+        REJECTED = "rejected", "Ineligible / Rejected"
+        CANCELLED = "cancelled", "Withdrawn"
+
+    auction = models.ForeignKey(
+        Auction, on_delete=models.CASCADE, related_name="registrations"
+    )
+    buyer = models.ForeignKey(
+        BuyerProfile, on_delete=models.CASCADE, related_name="auction_registrations"
+    )
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.APPROVED, db_index=True
+    )
+    notes = models.CharField(max_length=255, blank=True, default="")
+    registered_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("auction", "buyer")
+        ordering = ["registered_at"]
+
+    def __str__(self):
+        return f"{self.buyer.business_name} -> Auction #{self.auction_id} [{self.status}]"
 
 
 class Bid(models.Model):

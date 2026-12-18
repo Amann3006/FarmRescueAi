@@ -4,6 +4,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.permissions import IsActiveNonSuspended
 from apps.buyers.models import BuyerProfile
 from apps.stock.models import StockListing
 from apps.stock.serializers import StockListingSerializer
@@ -44,7 +45,7 @@ class MarketplaceListingView(generics.ListAPIView):
 
 
 class MarketplaceRecommendationsView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsActiveNonSuspended]
 
     def get(self, request):
         user = request.user
@@ -106,7 +107,7 @@ class MarketplaceRecommendationsView(APIView):
 
 
 class BuyerDirectoryView(generics.ListAPIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsActiveNonSuspended]
     serializer_class = PublicBuyerDirectorySerializer
     search_fields = ["business_name", "city", "district", "state"]
 

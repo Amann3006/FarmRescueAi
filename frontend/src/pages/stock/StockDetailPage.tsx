@@ -37,8 +37,12 @@ export function StockDetailPage() {
   const qc = useQueryClient();
 
   const [showAuctionForm, setShowAuctionForm] = useState(false);
+  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [startingBid, setStartingBid] = useState("");
   const [minBid, setMinBid] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [regDeadline, setRegDeadline] = useState("");
+  const [requireVerifiedBuyer, setRequireVerifiedBuyer] = useState(false);
   const [durationHours, setDurationHours] = useState("24");
 
   const { data: listing, isLoading, isError, refetch } = useQuery({
@@ -93,23 +97,34 @@ export function StockDetailPage() {
 
   const createAuctionMutation = useMutation({
     mutationFn: async () => {
+      const startMs = startTime ? new Date(startTime).getTime() : Date.now();
       const end = new Date(
-        Date.now() + Number(durationHours || 24) * 3600 * 1000
+        startMs + Number(durationHours || 24) * 3600 * 1000
       ).toISOString();
-      return (
-        await api.post("/auctions/", {
-          stock_listing: Number(id),
-          starting_bid_per_kg:
-            startingBid || listing?.minimum_acceptable_price,
-          minimum_acceptable_bid_per_kg:
-            minBid || listing?.minimum_acceptable_price,
-          min_bid_increment: "0.50",
-          end_time: end,
-        })
-      ).data;
+      const payload: Record<string, unknown> = {
+        stock_listing: Number(id),
+        starting_bid_per_kg:
+          startingBid || listing?.minimum_acceptable_price,
+        minimum_acceptable_bid_per_kg:
+          minBid || listing?.minimum_acceptable_price,
+        min_bid_increment: "0.50",
+        end_time: end,
+        require_verified_buyer: requireVerifiedBuyer,
+      };
+      if (startTime) {
+        payload.start_time = new Date(startTime).toISOString();
+      }
+      if (regDeadline) {
+        payload.registration_deadline = new Date(regDeadline).toISOString();
+      }
+      return (await api.post("/auctions/", payload)).data;
     },
     onSuccess: (auction) => {
-      toast.success("Live auction launched!");
+      toast.success(
+        auction.status === "scheduled"
+          ? "Scheduled auction created!"
+          : "Live auction launched!"
+      );
       navigate(`/auctions/${auction.id}`);
     },
     onError: (err) => toast.error(extractErrorMessage(err)),
@@ -127,7 +142,9 @@ export function StockDetailPage() {
           <div className="overflow-hidden rounded-3xl border border-[#DCE5DE] bg-white p-2 shadow-card">
             <img
               src={
-                listing.images?.[0]?.image_url || assetUrl("images/crops-crates.jpg")
+                listing.images?.[selectedImageIdx]?.image_url ||
+                listing.images?.[0]?.image_url ||
+                assetUrl("images/crops-crates.jpg")
               }
               alt={listing.crop_name}
               className="h-72 w-full rounded-2xl object-cover sm:h-96"
@@ -136,13 +153,24 @@ export function StockDetailPage() {
 
           {listing.images?.length > 1 && (
             <div className="grid grid-cols-4 gap-3">
-              {listing.images.map((img) => (
-                <img
+              {listing.images.map((img, idx) => (
+                <button
                   key={img.id}
-                  src={img.image_url}
-                  alt={img.caption || listing.crop_name}
-                  className="h-20 w-full rounded-xl border border-[#E2E8E3] object-cover"
-                />
+                  type="button"
+                  onClick={() => setSelectedImageIdx(idx)}
+                  className={`overflow-hidden rounded-xl border-2 transition ${
+                    idx === selectedImageIdx
+                      ? "border-brand-forest ring-2 ring-brand-forest/20"
+                      : "border-[#E2E8E3] opacity-80 hover:opacity-100"
+                  }`}
+                  aria-label={`View image ${idx + 1} of ${listing.crop_name}`}
+                >
+                  <img
+                    src={img.image_url}
+                    alt={img.caption || listing.crop_name}
+                    className="h-20 w-full object-cover"
+                  />
+                </button>
               ))}
             </div>
           )}
@@ -280,12 +308,71 @@ export function StockDetailPage() {
                       onChange={(e) => setDurationHours(e.target.value)}
                     />
                   </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input
+                      label="Scheduled Start Time (Optional)"
+                      type="datetime-local"
+                      hint="Leave blank to open bidding immediately"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                    />
+                    <Input
+                      label="Buyer Registration Deadline (Optional)"
+                      type="datetime-local"
+                      hint="Defaults to auction end time if left blank"
+                      value={regDeadline}
+                      onChange={(e) => setRegDeadline(e.target.value)}
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-brand-text">
+                    <input
+                      type="checkbox"
+                      checked={requireVerifiedBuyer}
+                      onChange={(e) => setRequireVerifiedBuyer(e.target.checked)}
+                      className="h-4 w-4 rounded border-[#CBD6CE] text-brand-forest focus:ring-brand-forest"
+                    />
+                    Require verified business buyers only
+                  </label>
                   <div className="flex gap-2">
                     <Button
-                      onClick={() => createAuctionMutation.mutate()}
+                      onClick={() => {
+                        const startVal = Number(
+                          startingBid || listing.minimum_acceptable_price
+                        );
+                        const minVal = Number(
+                          minBid || listing.minimum_acceptable_price
+                        );
+                        const hrsVal = Number(durationHours);
+                        if (startVal < 0.5 || minVal < 0.5) {
+                          toast.error("Bid prices must be at least ₹0.50/kg.");
+                          return;
+                        }
+                        if (Number.isNaN(hrsVal) || hrsVal < 1 || hrsVal > 168) {
+                          toast.error("Duration must be between 1 and 168 hours.");
+                          return;
+                        }
+                        const startMs = startTime
+                          ? new Date(startTime).getTime()
+                          : Date.now();
+                        const endMs = startMs + hrsVal * 3600 * 1000;
+                        if (regDeadline) {
+                          const regMs = new Date(regDeadline).getTime();
+                          if (regMs <= Date.now()) {
+                            toast.error("Registration deadline must be in the future.");
+                            return;
+                          }
+                          if (regMs > endMs) {
+                            toast.error(
+                              "Registration deadline cannot be after auction end time."
+                            );
+                            return;
+                          }
+                        }
+                        createAuctionMutation.mutate();
+                      }}
                       isLoading={createAuctionMutation.isPending}
                     >
-                      Start Live Auction Now
+                      {startTime ? "Schedule Auction" : "Start Live Auction Now"}
                     </Button>
                     <Button
                       variant="ghost"
@@ -339,11 +426,44 @@ export function StockDetailPage() {
                         : "Rule-Based Fallback"}
                     </Badge>
                   </div>
-                  <div className="rounded-xl bg-brand-cream/70 p-3">
+                  <div className="rounded-xl bg-brand-cream/70 p-3 space-y-1.5">
                     <p className="text-xs font-semibold text-brand-forest">
-                      Priority: {listing.latest_analysis.recommended_selling_priority}
+                      Recommended Rescue Action:{" "}
+                      {listing.latest_analysis.recommended_action_label ||
+                        listing.latest_analysis.recommended_selling_priority}
                     </p>
-                    <p className="mt-1 text-xs text-brand-muted">
+                    {listing.latest_analysis.unsold_risk_score !== undefined && (
+                      <p className="text-xs text-brand-text">
+                        Heuristic Unsold-Crop Risk:{" "}
+                        <strong>
+                          {listing.latest_analysis.unsold_risk_score}/100 (
+                          {(listing.latest_analysis.unsold_risk_level || "moderate").toUpperCase()})
+                        </strong>{" "}
+                        <span className="text-[11px] text-brand-muted">
+                          (Rule-based estimate, not ML)
+                        </span>
+                      </p>
+                    )}
+                    {listing.latest_analysis.market_demand_context && (
+                      <p className="text-[11px] text-brand-muted">
+                        Matching Marketplace Demand:{" "}
+                        <strong>
+                          {listing.latest_analysis.market_demand_context.relevant_buyers_count ?? 0}{" "}
+                          relevant buyer(s)
+                        </strong>{" "}
+                        •{" "}
+                        {listing.latest_analysis.market_demand_context.active_requirement_matches ?? 0}{" "}
+                        active crop requirement(s)
+                        {listing.latest_analysis.market_demand_context.asking_vs_mandi_pct !== null &&
+                          listing.latest_analysis.market_demand_context.asking_vs_mandi_pct !== undefined &&
+                          ` • Asking ${
+                            listing.latest_analysis.market_demand_context.asking_vs_mandi_pct > 0
+                              ? "+"
+                              : ""
+                          }${listing.latest_analysis.market_demand_context.asking_vs_mandi_pct}% vs. mandi modal`}
+                      </p>
+                    )}
+                    <p className="text-xs text-brand-muted">
                       Suggested Price Range:{" "}
                       <strong className="text-brand-text">
                         {formatINR(listing.latest_analysis.suggested_price_min)} –{" "}

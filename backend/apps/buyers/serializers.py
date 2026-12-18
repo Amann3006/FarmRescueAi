@@ -37,8 +37,24 @@ class BuyerRequirementSerializer(serializers.ModelSerializer):
             "max_quantity_kg",
             self.instance.max_quantity_kg if self.instance else None,
         )
+        max_price = attrs.get(
+            "max_price_per_kg",
+            self.instance.max_price_per_kg if self.instance else None,
+        )
+        if min_q is not None and min_q <= 0:
+            raise serializers.ValidationError(
+                {"min_quantity_kg": "Minimum quantity must be greater than zero."}
+            )
+        if max_q is not None and max_q <= 0:
+            raise serializers.ValidationError(
+                {"max_quantity_kg": "Maximum quantity must be greater than zero."}
+            )
         if min_q is not None and max_q is not None and min_q > max_q:
             raise serializers.ValidationError(
                 {"max_quantity_kg": "Max quantity must be greater than or equal to min quantity."}
+            )
+        if max_price is not None and max_price <= 0:
+            raise serializers.ValidationError(
+                {"max_price_per_kg": "Target ceiling price must be greater than zero."}
             )
         return attrs

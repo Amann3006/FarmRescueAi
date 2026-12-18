@@ -39,6 +39,22 @@ interface FarmerSummary {
   pending_transactions: number;
 }
 
+interface RescueOpportunity {
+  listing_id: number;
+  crop_name: string;
+  quantity: string;
+  unit: string;
+  quantity_in_kg: string;
+  status: string;
+  urgency_level: "low" | "moderate" | "high" | "critical";
+  urgency_score: number;
+  unsold_risk_level: "low" | "moderate" | "high" | "critical";
+  unsold_risk_score: number;
+  recommended_action: string;
+  recommended_action_label: string;
+  active_auction_id: number | null;
+}
+
 export function FarmerDashboardPage() {
   const { user } = useAuth();
   const firstName = user?.full_name?.split(" ")[0] || "Farmer";
@@ -51,6 +67,7 @@ export function FarmerDashboardPage() {
       (
         await api.get<{
           summary: FarmerSummary;
+          rescue_opportunities?: RescueOpportunity[];
           charts: { stock_by_crop: { crop: string; kg: number; lots: number }[] };
         }>("/dashboard/farmer/")
       ).data,
@@ -402,6 +419,46 @@ export function FarmerDashboardPage() {
                       </Link>
                     </div>
                   ))
+                )}
+
+                {(data?.rescue_opportunities?.length ?? 0) > 0 && (
+                  <div className="space-y-2 border-t border-[#E3EAE5] pt-3">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-brand-muted">
+                      AI Crop Rescue Triage (Heuristic Estimate)
+                    </p>
+                    {data?.rescue_opportunities?.slice(0, 3).map((opp) => (
+                      <div
+                        key={opp.listing_id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E3EAE5] bg-white p-3 text-xs"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-brand-forest">
+                              {opp.crop_name} ({opp.quantity} {opp.unit})
+                            </span>
+                            <UrgencyBadge level={opp.urgency_level} />
+                            <Badge variant="neutral">
+                              Unsold Risk: {opp.unsold_risk_score}/100
+                            </Badge>
+                          </div>
+                          <p className="text-brand-muted">
+                            Strategy: {opp.recommended_action_label}
+                          </p>
+                        </div>
+                        <Link
+                          to={
+                            opp.active_auction_id
+                              ? `/auctions/${opp.active_auction_id}`
+                              : `/stock/${opp.listing_id}`
+                          }
+                        >
+                          <Button size="sm" variant="outline">
+                            {opp.active_auction_id ? "View Auction" : "Take Action"}
+                          </Button>
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </CardContent>
             </Card>

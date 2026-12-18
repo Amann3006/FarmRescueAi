@@ -13,7 +13,9 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.ai_engine.models import MarketPrice
+from apps.buyers.models import BuyerProfile, BuyerRequirement
 from apps.farmers.models import FarmerProfile
+from apps.notifications.models import Notification
 from apps.stock.models import CropCategory, StockListing
 
 
@@ -339,3 +341,68 @@ def test_market_analysis_auth_and_query_validation():
     anon = APIClient()
     assert anon.post("/api/ai/market-analysis/", {"crop_name": "Onion"}, format="json").status_code == 401
     assert anon.get("/api/ai/market-prices/?limit=9999").status_code == 400
+
+
+@pytest.mark.django_db
+def test_integrated_unsold_risk_buyer_demand_and_rescue_notifications(settings):
+    settings.AGMARKNET_API_KEY = ""
+    settings.GEMINI_API_KEY = ""
+
+    farmer_user = User.objects.create_user(
+        email="risk_f@farm.in", password="Password#123", full_name="Risk Farmer", role="farmer"
+    )
+    farmer = FarmerProfile.objects.create(user=farmer_user, district="Nashik", state="Maharashtra")
+
+    # Matching local food processor with active requirement
+    buyer_user = User.objects.create_user(
+        email="risk_b@buy.in", password="Password#123", full_name="Risk Buyer", role="buyer"
+    )
+    buyer = BuyerProfile.objects.create(
+        user=buyer_user,
+        business_name="Nashik Tomato Processors",
+        buyer_type="food_processor",
+        city="Nashik",
+        district="Nashik",
+        state="Maharashtra",
+        preferred_crops=["Tomato"],
+    )
+    BuyerRequirement.objects.create(
+        buyer=buyer,
+        crop_name="Tomato",
+        min_quantity_kg=Decimal("500"),
+        max_quantity_kg=Decimal("5000"),
+        preferred_quality="processing",
+        max_price_per_kg=Decimal("20.00"),
+    )
+
+    listing = StockListing.objects.create(
+        farmer=farmer,
+        crop_name="Tomato",
+        quantity=Decimal("1200"),
+        unit="kg",
+        quality_grade="processing",
+        harvest_date=timezone.localdate() - timedelta(days=3),
+        location_name="Niphad",
+        district="Nashik",
+        state="Maharashtra",
+        expected_price_per_kg=Decimal("18.00"),
+        minimum_acceptable_price=Decimal("15.00"),
+        storage_conditions="Open field crates",
+    )
+
+    fc = _auth_client(farmer_user)
+    resp = fc.post("/api/ai/analyze-stock/", {"stock_listing_id": listing.id}, format="json")
+    assert resp.status_code == 201
+    assert resp.data["unsold_risk_score"] >= 8
+    assert resp.data["recommended_action"] == "food_processor_match"
+    assert resp.data["market_demand_context"]["relevant_buyers_count"] >= 1
+    assert resp.data["market_demand_context"]["food_processor_count"] >= 1
+    assert "NOT a trained ML prediction" in resp.data["confidence_note"]
+
+    # Both farmer URGENCY_ALERT and buyer BUYER_MATCH notifications must be created
+    assert Notification.objects.filter(
+        user=farmer_user, notification_type=Notification.NotificationType.URGENCY_ALERT
+    ).exists()
+    assert Notification.objects.filter(
+        user=buyer_user, notification_type=Notification.NotificationType.BUYER_MATCH
+    ).exists()

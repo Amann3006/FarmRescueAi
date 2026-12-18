@@ -5,7 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from apps.accounts.permissions import IsAdminUserRole, IsFarmer
+from apps.accounts.permissions import IsActiveNonSuspended, IsAdminUserRole, IsFarmer
 from apps.farmers.models import FarmerProfile
 
 from .models import CropCategory, StockImage, StockListing
@@ -70,15 +70,13 @@ class StockListingViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("list", "retrieve"):
             return [permissions.AllowAny()]
-        if self.action in ("create", "update", "partial_update", "destroy", "upload_image", "delete_image"):
-            return [permissions.IsAuthenticated()]
-        return [permissions.IsAuthenticated()]
+        return [IsActiveNonSuspended()]
 
     def get_queryset(self):
         user = self.request.user
         qs = StockListing.objects.select_related(
             "farmer__user", "farm", "category"
-        ).prefetch_related("images")
+        ).prefetch_related("images", "analyses", "auctions")
 
         mine = self.request.query_params.get("mine")
         if mine == "true" and user.is_authenticated and user.role == "farmer":
@@ -181,5 +179,11 @@ class StockListingViewSet(viewsets.ModelViewSet):
         img = StockImage.objects.filter(id=image_id, stock_listing=listing).first()
         if not img:
             return Response({"detail": "Image not found."}, status=status.HTTP_404_NOT_FOUND)
+        was_primary = img.is_primary
         img.delete()
+        if was_primary:
+            next_img = listing.images.order_by("uploaded_at").first()
+            if next_img:
+                next_img.is_primary = True
+                next_img.save(update_fields=["is_primary"])
         return Response(status=status.HTTP_204_NO_CONTENT)

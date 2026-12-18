@@ -7,14 +7,14 @@ import { StatusBadge, UrgencyBadge } from "@/components/shared/UrgencyBadge";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import { LoadingState } from "@/components/ui/States";
+import { ErrorState, LoadingState } from "@/components/ui/States";
 import { formatINR } from "@/lib/utils";
 import type { StockListing } from "@/types";
 
 export function AdminListingsPage({ flaggedOnly = false }: { flaggedOnly?: boolean }) {
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-listings", flaggedOnly],
     queryFn: async () =>
       (
@@ -47,6 +47,8 @@ export function AdminListingsPage({ flaggedOnly = false }: { flaggedOnly?: boole
     >
       {isLoading ? (
         <LoadingState message="Loading listings..." />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
       ) : !data?.length ? (
         <Card>
           <CardContent className="p-8 text-center text-sm text-brand-muted">

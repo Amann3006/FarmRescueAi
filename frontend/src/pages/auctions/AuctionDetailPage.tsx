@@ -11,7 +11,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { api, extractErrorMessage, getStoredTokens } from "@/services/api";
+import { api, extractErrorMessage } from "@/services/api";
 import { AppShell } from "@/components/layout/AppShell";
 import { PublicNavbar } from "@/components/layout/PublicNavbar";
 import { StatusBadge, UrgencyBadge } from "@/components/shared/UrgencyBadge";
@@ -34,6 +34,7 @@ export function AuctionDetailPage() {
 
   const [bidAmount, setBidAmount] = useState("");
   const [bidNote, setBidNote] = useState("");
+  const [regNote, setRegNote] = useState("");
   const [wsConnected, setWsConnected] = useState(false);
   const [tick, setTick] = useState(0);
   const [confirmAcceptBid, setConfirmAcceptBid] = useState<Bid | null>(null);
@@ -51,42 +52,57 @@ export function AuctionDetailPage() {
     return () => clearInterval(timer);
   }, []);
 
-  // WebSocket subscription with graceful fallback to polling
+  // Authenticated WebSocket subscription via short-lived ticket (unauthenticated viewers use 5s polling)
   useEffect(() => {
-    if (!id) return;
+    if (!id || !user) {
+      setWsConnected(false);
+      return;
+    }
     const wsBase =
       import.meta.env.VITE_WS_BASE_URL ||
       `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${
         window.location.hostname
       }:8000/ws`;
-    const tokens = getStoredTokens();
-    const url = `${wsBase}/auctions/${id}/${
-      tokens?.access ? `?token=${encodeURIComponent(tokens.access)}` : ""
-    }`;
 
     let ws: WebSocket | null = null;
-    try {
-      ws = new WebSocket(url);
-      ws.onopen = () => setWsConnected(true);
-      ws.onclose = () => setWsConnected(false);
-      ws.onerror = () => setWsConnected(false);
-      ws.onmessage = () => {
-        qc.invalidateQueries({ queryKey: ["auction-detail", id] });
-      };
-    } catch {
-      setWsConnected(false);
-    }
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const resp = await api.post<{ ticket: string }>("/auth/ws-ticket/", {});
+        if (cancelled || !resp.data?.ticket) return;
+        const url = `${wsBase}/auctions/${id}/?ticket=${encodeURIComponent(
+          resp.data.ticket
+        )}`;
+        ws = new WebSocket(url);
+        ws.onopen = () => setWsConnected(true);
+        ws.onclose = () => setWsConnected(false);
+        ws.onerror = () => setWsConnected(false);
+        ws.onmessage = () => {
+          qc.invalidateQueries({ queryKey: ["auction-detail", id] });
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    })();
 
     return () => {
+      cancelled = true;
       if (ws) ws.close();
     };
-  }, [id, qc]);
+  }, [id, user, qc]);
 
   const countdown = useMemo(() => {
     if (!auction) return { label: "—", isExpired: false, isUrgent: false };
     void tick;
     return formatCountdown(auction.end_time);
   }, [auction, tick]);
+
+  useEffect(() => {
+    if (auction?.status === "live" && countdown.isExpired) {
+      qc.invalidateQueries({ queryKey: ["auction-detail", id] });
+    }
+  }, [auction?.status, countdown.isExpired, id, qc]);
 
   const minNextBid = useMemo(() => {
     if (!auction) return 0;
@@ -100,6 +116,17 @@ export function AuctionDetailPage() {
       Number(auction.min_bid_increment)
     );
   }, [auction]);
+
+  const registerMutation = useMutation({
+    mutationFn: async () =>
+      (await api.post(`/auctions/${id}/register/`, { notes: regNote })).data,
+    onSuccess: () => {
+      setRegNote("");
+      qc.invalidateQueries({ queryKey: ["auction-detail", id] });
+      toast.success("Registered for this auction! You can place bids when live.");
+    },
+    onError: (err) => toast.error(extractErrorMessage(err)),
+  });
 
   const placeBidMutation = useMutation({
     mutationFn: async () =>
@@ -224,6 +251,21 @@ export function AuctionDetailPage() {
                     </p>
                   </div>
                 </div>
+
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-brand-muted">
+                  <span>Starts: {formatDateTime(auction.start_time)}</span>
+                  {auction.registration_deadline && (
+                    <span>
+                      Reg. Deadline: {formatDateTime(auction.registration_deadline)}
+                    </span>
+                  )}
+                  <span>
+                    Registered Buyers: <strong>{auction.registrations_count ?? 0}</strong>
+                  </span>
+                  {auction.require_verified_buyer && (
+                    <Badge variant="info">Verified Buyers Only</Badge>
+                  )}
+                </div>
               </div>
             </div>
           </Card>
@@ -299,12 +341,17 @@ export function AuctionDetailPage() {
 
                         {isOwningFarmer &&
                           (auction.status === "live" ||
-                            auction.status === "closed") && (
+                            auction.status === "closed") &&
+                          (auction.highest_eligible_bid_id
+                            ? auction.highest_eligible_bid_id === b.id
+                            : idx === 0 &&
+                              Number(b.amount_per_kg) >=
+                                Number(auction.minimum_acceptable_bid_per_kg)) && (
                             <Button
                               size="sm"
                               onClick={() => setConfirmAcceptBid(b)}
                             >
-                              Accept Offer
+                              Accept Highest Offer
                             </Button>
                           )}
                       </div>
@@ -316,9 +363,71 @@ export function AuctionDetailPage() {
           </Card>
         </div>
 
-        {/* Right: Bidding Box or Farmer Controls */}
+        {/* Right: Registration, Bidding Box or Farmer Controls */}
         <div className="space-y-5 lg:col-span-4">
-          {user?.role === "buyer" && auction.status === "live" && (
+          {user?.role === "buyer" &&
+            (auction.status === "scheduled" || auction.status === "live") &&
+            !auction.is_registered && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Gavel className="h-5 w-5 text-brand-green" />
+                    Auction Registration Required
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-xs">
+                  <p className="text-brand-muted">
+                    Register before{" "}
+                    <strong>
+                      {formatDateTime(
+                        auction.registration_deadline || auction.end_time
+                      )}
+                    </strong>{" "}
+                    to participate in bidding.
+                  </p>
+                  {auction.can_register ? (
+                    <>
+                      <Input
+                        label="Registration / Logistics Note (Optional)"
+                        placeholder="e.g., 10-ton cold van available"
+                        value={regNote}
+                        onChange={(e) => setRegNote(e.target.value)}
+                      />
+                      <Button
+                        className="w-full"
+                        size="lg"
+                        isLoading={registerMutation.isPending}
+                        onClick={() => registerMutation.mutate()}
+                      >
+                        Register for Auction
+                      </Button>
+                    </>
+                  ) : (
+                    <Badge variant="warning">Registration Deadline Passed</Badge>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+          {user?.role === "buyer" &&
+            auction.status === "scheduled" &&
+            auction.is_registered && (
+              <Card>
+                <CardContent className="space-y-2 p-5 text-xs">
+                  <Badge variant="green">Registered &amp; Eligible</Badge>
+                  <p className="font-semibold text-brand-forest">
+                    You are registered for this scheduled auction.
+                  </p>
+                  <p className="text-brand-muted">
+                    Bidding opens at {formatDateTime(auction.start_time)}.
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+
+          {user?.role === "buyer" &&
+            auction.status === "live" &&
+            auction.is_registered && (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -340,13 +449,35 @@ export function AuctionDetailPage() {
                   </p>
                 </div>
 
+                <div className="flex flex-wrap gap-2">
+                  {[0, 1, 2].map((delta) => {
+                    const preset = Number((minNextBid + delta).toFixed(2));
+                    return (
+                      <button
+                        key={delta}
+                        type="button"
+                        onClick={() => setBidAmount(String(preset))}
+                        className="min-h-[34px] rounded-full border border-[#CBD6CE] bg-white px-3 py-1 text-xs font-semibold text-brand-forest transition hover:bg-emerald-50"
+                      >
+                        {delta === 0 ? `Min ${formatINR(preset)}` : `+₹${delta} (${formatINR(preset)})`}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <Input
                   label="Your Bid (₹ per kg)"
                   type="number"
+                  min={minNextBid}
                   step="0.5"
                   placeholder={minNextBid.toFixed(2)}
                   value={bidAmount}
                   onChange={(e) => setBidAmount(e.target.value)}
+                  error={
+                    bidAmount && Number(bidAmount) < minNextBid
+                      ? `Must be at least ${formatINR(minNextBid)}/kg`
+                      : undefined
+                  }
                 />
                 <Input
                   label="Pickup / Logistics Note (Optional)"
@@ -368,7 +499,7 @@ export function AuctionDetailPage() {
                 <Button
                   className="w-full"
                   size="lg"
-                  disabled={!bidAmount}
+                  disabled={!bidAmount || Number(bidAmount) < minNextBid}
                   isLoading={placeBidMutation.isPending}
                   onClick={() => placeBidMutation.mutate()}
                 >
@@ -385,8 +516,9 @@ export function AuctionDetailPage() {
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
                 <p className="text-brand-muted">
-                  You can accept any eligible bid directly from the bid ledger,
-                  or close the auction early before accepting.
+                  Auction rules enforce awarding to the highest eligible bid
+                  meeting your reserve price ({formatINR(auction.minimum_acceptable_bid_per_kg)}/kg),
+                  or you may close bidding early first.
                 </p>
                 {auction.status === "live" && (
                   <Button

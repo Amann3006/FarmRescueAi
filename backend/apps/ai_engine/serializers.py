@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import MarketPrice, StockAnalysis
+from .models import AuctionOutcome, MarketPrice, StockAnalysis
 
 
 class StockAnalysisSerializer(serializers.ModelSerializer):
@@ -11,6 +11,10 @@ class StockAnalysisSerializer(serializers.ModelSerializer):
             "stock_listing",
             "urgency_level",
             "urgency_score",
+            "unsold_risk_score",
+            "unsold_risk_level",
+            "recommended_action",
+            "recommended_action_label",
             "spoilage_risk_summary",
             "recommended_selling_priority",
             "suggested_price_min",
@@ -21,7 +25,45 @@ class StockAnalysisSerializer(serializers.ModelSerializer):
             "analysis_source",
             "is_ai_generated",
             "weather_context",
+            "market_demand_context",
             "created_at",
+        ]
+
+
+class AuctionOutcomeSerializer(serializers.ModelSerializer):
+    outcome_status_display = serializers.CharField(
+        source="get_outcome_status_display", read_only=True
+    )
+
+    class Meta:
+        model = AuctionOutcome
+        fields = [
+            "id",
+            "stock_listing",
+            "auction",
+            "crop_name",
+            "district",
+            "state",
+            "quality_grade",
+            "storage_conditions",
+            "quantity_kg",
+            "asking_price_per_kg",
+            "minimum_price_per_kg",
+            "mandi_modal_price_per_kg",
+            "asking_vs_mandi_pct",
+            "predicted_urgency_level",
+            "predicted_urgency_score",
+            "predicted_unsold_risk_score",
+            "recommended_action",
+            "matching_buyer_count",
+            "registered_buyer_count",
+            "total_bids",
+            "time_to_first_bid_minutes",
+            "outcome_status",
+            "outcome_status_display",
+            "final_sale_price_per_kg",
+            "final_total_amount",
+            "recorded_at",
         ]
 
 

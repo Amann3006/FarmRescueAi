@@ -7,11 +7,14 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.accounts.permissions import IsActiveNonSuspended
+from apps.marketplace.services import dispatch_rescue_notifications
 from apps.stock.models import StockListing
 
-from .models import StockAnalysis
+from .models import AuctionOutcome, StockAnalysis
 from .serializers import (
     AnalyzeStockRequestSerializer,
+    AuctionOutcomeSerializer,
     MarketAnalysisRequestSerializer,
     MarketPriceQuerySerializer,
     MarketTrendQuerySerializer,
@@ -20,11 +23,12 @@ from .serializers import (
 )
 from .services.market_analysis import analyze_market_prices
 from .services.market_provider import fetch_mandi_prices, fetch_market_trends
+from .services.outcome_tracker import summarize_outcomes
 from .services.rescue_analyzer import analyze_and_save_stock, analyze_stock_payload
 
 
 class AnalyzeStockView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsActiveNonSuspended]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "ai"
 
@@ -39,6 +43,7 @@ class AnalyzeStockView(APIView):
             if request.user.role != "admin" and listing.farmer.user != request.user:
                 raise PermissionDenied("You can only run AI analysis on your own stock listings.")
             analysis = analyze_and_save_stock(listing)
+            dispatch_rescue_notifications(listing, analysis=analysis)
             return Response(StockAnalysisSerializer(analysis).data, status=status.HTTP_201_CREATED)
 
         if not data.get("crop_name") or not data.get("harvest_date"):
@@ -70,7 +75,7 @@ class AnalyzeStockView(APIView):
 
 
 class RecommendPriceView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsActiveNonSuspended]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "ai"
 
@@ -139,7 +144,7 @@ class RecommendPriceView(APIView):
 
 
 class StockAnalysisDetailView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsActiveNonSuspended]
 
     def get(self, request, listing_id):
         listing = get_object_or_404(StockListing, id=listing_id)
@@ -195,7 +200,7 @@ class MarketTrendView(APIView):
 
 
 class MarketAnalysisView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsActiveNonSuspended]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "ai"
 
@@ -232,3 +237,29 @@ class MarketAnalysisView(APIView):
 
     def post(self, request):
         return self._run(request.data)
+
+
+class OutcomeListView(APIView):
+    permission_classes = [IsActiveNonSuspended]
+
+    def get(self, request):
+        user = request.user
+        qs = AuctionOutcome.objects.select_related("stock_listing", "auction").all()
+        if user.role == "farmer":
+            qs = qs.filter(stock_listing__farmer__user=user)
+        elif user.role == "buyer":
+            qs = qs.filter(auction__bids__buyer__user=user).distinct()
+
+        crop = request.query_params.get("crop", "").strip()
+        if crop:
+            qs = qs.filter(crop_name__icontains=crop)
+        outcome_status = request.query_params.get("status", "").strip()
+        if outcome_status in AuctionOutcome.OutcomeStatus.values:
+            qs = qs.filter(outcome_status=outcome_status)
+
+        return Response(
+            {
+                "summary": summarize_outcomes(qs),
+                "results": AuctionOutcomeSerializer(qs[:100], many=True).data,
+            }
+        )

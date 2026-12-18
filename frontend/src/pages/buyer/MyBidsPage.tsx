@@ -7,7 +7,7 @@ import { StatusBadge } from "@/components/shared/UrgencyBadge";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import { EmptyState, LoadingState } from "@/components/ui/States";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { formatDateTime, formatINR } from "@/lib/utils";
 
 interface MyBidItem {
@@ -24,7 +24,7 @@ interface MyBidItem {
 }
 
 export function MyBidsPage() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["buyer-my-bids"],
     queryFn: async () => (await api.get<MyBidItem[]>("/auctions/my-bids/")).data,
   });
@@ -36,6 +36,8 @@ export function MyBidsPage() {
     >
       {isLoading ? (
         <LoadingState message="Loading your bid history..." />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
       ) : !data?.length ? (
         <EmptyState
           icon={<Gavel className="h-6 w-6" />}

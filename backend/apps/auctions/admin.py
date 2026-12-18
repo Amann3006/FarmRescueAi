@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Auction, Bid
+from .models import Auction, AuctionRegistration, Bid
 
 
 class BidInline(admin.TabularInline):
@@ -19,10 +19,17 @@ class AuctionAdmin(admin.ModelAdmin):
         "current_highest_bid_per_kg",
         "bid_count",
         "status",
+        "registration_deadline",
         "end_time",
     )
     list_filter = ("status",)
     inlines = [BidInline]
+
+
+@admin.register(AuctionRegistration)
+class AuctionRegistrationAdmin(admin.ModelAdmin):
+    list_display = ("auction", "buyer", "status", "registered_at")
+    list_filter = ("status",)
 
 
 @admin.register(Bid)

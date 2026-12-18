@@ -17,13 +17,32 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { ErrorState, LoadingState } from "@/components/ui/States";
-import { formatINR } from "@/lib/utils";
+import { formatDateTime, formatINR } from "@/lib/utils";
 import type { StockListing } from "@/types";
 
 interface BuyerRecommendation {
   match_score: number;
   reasons: string[];
   listing: StockListing;
+}
+
+interface BuyerAuctionOpportunity {
+  auction_id: number;
+  stock_listing_id: number;
+  crop_name: string;
+  quantity_in_kg: string;
+  district: string;
+  state: string;
+  status: string;
+  status_display: string;
+  starting_bid_per_kg: string;
+  current_highest_bid_per_kg: string | null;
+  registration_deadline: string | null;
+  end_time: string;
+  is_registered: boolean;
+  urgency_level: string | null;
+  unsold_risk_score: number | null;
+  is_preferred_crop: boolean;
 }
 
 export function BuyerDashboardPage() {
@@ -200,6 +219,54 @@ export function BuyerDashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          {(data?.auction_opportunities?.length ?? 0) > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Gavel className="h-5 w-5 text-brand-green" />
+                  Relevant Live &amp; Scheduled Auction Opportunities
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {(data.auction_opportunities as BuyerAuctionOpportunity[]).map((opp) => (
+                  <div
+                    key={opp.auction_id}
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-[#E2E8E3] bg-brand-cream/40 p-4 text-xs"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={opp.status === "live" ? "green" : "info"}>
+                          {opp.status_display}
+                        </Badge>
+                        <UrgencyBadge level={opp.urgency_level} />
+                        {opp.is_registered && <Badge variant="lime">Registered</Badge>}
+                      </div>
+                      <p className="font-display text-base font-bold text-brand-forest">
+                        {opp.crop_name} ({opp.quantity_in_kg} kg)
+                      </p>
+                      <p className="text-brand-muted">
+                        {opp.district}, {opp.state} •{" "}
+                        {opp.current_highest_bid_per_kg
+                          ? `Highest: ${formatINR(opp.current_highest_bid_per_kg)}/kg`
+                          : `Starts: ${formatINR(opp.starting_bid_per_kg)}/kg`}
+                      </p>
+                      {opp.registration_deadline && (
+                        <p className="text-[11px] text-brand-muted">
+                          Reg. Deadline: {formatDateTime(opp.registration_deadline)}
+                        </p>
+                      )}
+                    </div>
+                    <Link to={`/auctions/${opp.auction_id}`}>
+                      <Button size="sm" variant={opp.is_registered ? "outline" : "default"} className="w-full">
+                        {opp.is_registered ? "Enter Auction & Bid" : "Register & Bid"}
+                      </Button>
+                    </Link>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
     </AppShell>

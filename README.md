@@ -85,8 +85,8 @@ Post-harvest spoilage and distress selling cost Indian farmers billions annually
 
 | Role | Capabilities |
 | :--- | :--- |
-| **🌾 Farmer** | • Register with farm & storage profiles (`Farm` CRUD)<br>• Create/edit stock lots with multi-unit conversion (`kg`, `quintal`, `ton`, `crate`) and validated image uploads<br>• Run AI spoilage-urgency scoring & view mandi price guidance<br>• Inspect ranked Smart Buyer Matches with match scores & reasons<br>• Launch auctions, review immutable bid ledgers, close early, and accept winning bids<br>• Track gross vs. net earnings (after transport/other expenses) & update delivery milestones |
-| **🏭 Bulk Buyer** | • Register as Food Processor, Wholesaler, Retailer, HoReCa, Exporter, or FPO<br>• Define active `BuyerRequirement` profiles (crop, volume range, grade, ceiling price)<br>• Search & filter marketplace by crop, district, grade, urgency tier, and price<br>• View personalized AI-matched stock recommendations<br>• Place real-time competitive bids, track leading/outbid alerts, and confirm deliveries |
+| **🌾 Farmer** | • Register with farm & storage profiles (`Farm` CRUD)<br>• Create/edit stock lots with multi-unit conversion (`kg`, `quintal`, `ton`, `crate`) and validated image uploads<br>• Run AI spoilage-urgency & heuristic unsold-crop risk scoring using AGMARKNET rates + live buyer demand<br>• Inspect ranked Smart Buyer Matches and receive automated urgency alerts<br>• Launch immediate or scheduled auctions (`start_time`, `registration_deadline`, `require_verified_buyer`), enforce highest-bidder rules, and accept winning bids<br>• Track gross vs. net earnings (after transport/other expenses) & update delivery milestones |
+| **🏭 Bulk Buyer** | • Register as Food Processor, Wholesaler, Retailer, HoReCa, Exporter, or FPO<br>• Define active `BuyerRequirement` profiles (crop, volume range, grade, ceiling price)<br>• Search & filter marketplace by crop, district, grade, urgency tier, and price<br>• Receive `BUYER_MATCH` alerts on high-risk matching harvests & register for auctions before deadlines<br>• Place real-time competitive bids, track leading/outbid alerts, and confirm deliveries |
 | **🛡️ Admin** | • Platform analytics dashboard (GMV, rescued volume kg, estimated fee, crop & urgency charts)<br>• Suspend or reinstate suspicious user accounts<br>• Flag/moderate suspicious listings and audit live auctions & transactions<br>• Full Django Admin interface at `/admin/` |
 
 ---
@@ -146,7 +146,8 @@ sequenceDiagram
 ## 🤝 AI Honesty & Market Data Policy
 
 FarmRescue AI strictly avoids fabricated data or black-box claims:
-- **AI Engine (`GEMINI_API_KEY`):** Calls Google Gemini on the backend only (never exposed to the browser). When `GEMINI_API_KEY` is not set or unreachable, the system uses a clearly labelled **`Rule-Based Heuristic Fallback`** (`analysis_source="rule_based_fallback"`, `is_ai_generated=false`) and never fabricates exact remaining shelf-life hours from incomplete telemetry.
+- **AI Engine (`GEMINI_API_KEY`):** Calls Google Gemini on the backend only (never exposed to the browser). When `GEMINI_API_KEY` is not set or unreachable, the system uses a clearly labelled **`Rule-Based Heuristic Fallback`** (`analysis_source="rule_based_fallback"`, `is_ai_generated=false`) and never fabricates exact remaining shelf-life hours from incomplete telemetry. Both spoilage urgency and heuristic unsold-crop risk (`unsold_risk_score`, combining perishability, AGMARKNET price delta, and real `BuyerProfile`/`BuyerRequirement` demand) are explicitly labelled as rule-based heuristics—not trained ML predictions.
+- **Outcome Dataset (`AuctionOutcome`):** Sold and expired-unsold auction outcomes (`crop`, `quantity_kg`, `asking_price_per_kg`, `mandi_modal_price_per_kg`, `matching_buyer_count`, `registered_buyer_count`, `time_to_first_bid_minutes`, `final_sale_price_per_kg`) are stored via `/api/ai/outcomes/` for future offline ML model training (no automatic online self-training is claimed).
 - **Mandi Prices (`AGMARKNET_API_KEY`):** Uses the official Indian Government Open Government Data (`api.data.gov.in`) AGMARKNET datasets:
   - *Current Daily Price (`9ef84268-d588-465a-a308-a864a43d0070`)* for today's mandi prices across India.
   - *Variety-wise Daily Market Prices (`35985678-0d79-46b4-9ed6-6f13308a1d24`)* for historical trends and date-filtered lookups.
@@ -342,7 +343,7 @@ The `python manage.py seed_demo` command creates pre-populated accounts, stock l
 
 **macOS / Linux:**
 ```bash
-# Backend tests (7 tests: auth, RBAC, AI fallback, stock CRUD/upload, atomic auctions, transactions)
+# Backend tests (auth, RBAC, AI/risk heuristics, AGMARKNET, buyer registration, lifecycle, outcomes)
 cd backend && .venv/bin/pytest -v
 
 # Frontend tests & production build
@@ -378,8 +379,10 @@ cd frontend; npm test; npm run build
 
 ## 🔒 Security Highlights
 
-- **Backend-Enforced RBAC:** `IsFarmer`, `IsBuyer`, `IsAdminUserRole`, and ownership checks on every object endpoint.
+- **Backend-Enforced RBAC & Token Revocation:** `IsFarmer`, `IsBuyer`, `IsAdminUserRole`, `IsActiveNonSuspended`, refresh-token blacklisting on `POST /api/auth/logout/`, and short-lived signed WebSocket tickets (`POST /api/auth/ws-ticket/`) rejecting unauthenticated WebSocket connections (`4401`).
+- **Auction Eligibility & Highest-Bidder Rules:** `AuctionRegistration` enforces `registration_deadline` and optional `verified_business` checks before bidding; `accept-bid/` enforces awarding only to the highest eligible valid bid meeting the reserve price.
 - **Atomic Concurrency Control:** Competing bids and offer acceptance use `@transaction.atomic` + `SELECT FOR UPDATE` row locking and a `OneToOneField` constraint on `Transaction.auction` to prevent duplicate payouts.
+- **Lifecycle Automation:** `sync_auction_lifecycles()` (and `python manage.py sync_auctions`) transitions `SCHEDULED → LIVE → CLOSED` and records unsold/sold outcomes.
 - **Server-Side Pricing Math:** Bid totals and net earnings are calculated on the backend with `DecimalField` (never trusting frontend totals).
 - **Validated Uploads & Secret Hygiene:** Stock images enforce format (`.jpg`, `.jpeg`, `.png`, `.webp`) and `5 MB` size limits; API keys remain strictly on the backend.
 

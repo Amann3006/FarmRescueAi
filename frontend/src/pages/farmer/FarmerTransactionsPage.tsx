@@ -1,19 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ClipboardList, Truck } from "lucide-react";
+import { ClipboardList, Truck, X } from "lucide-react";
 import { api, extractErrorMessage } from "@/services/api";
 import { AppShell } from "@/components/layout/AppShell";
 import { StatusBadge } from "@/components/shared/UrgencyBadge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input, Select } from "@/components/ui/Input";
-import { EmptyState, LoadingState } from "@/components/ui/States";
+import { EmptyState, ErrorState, LoadingState, Pagination } from "@/components/ui/States";
 import { formatDate, formatINR } from "@/lib/utils";
 import type { PaginatedResponse, TransactionRecord } from "@/types";
 
 export function FarmerTransactionsPage() {
   const qc = useQueryClient();
+  const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<TransactionRecord | null>(null);
   const [statusVal, setStatusVal] = useState("pickup_scheduled");
   const [transportExp, setTransportExp] = useState("0");
@@ -22,11 +23,14 @@ export function FarmerTransactionsPage() {
   const [vehicle, setVehicle] = useState("");
   const [trackingNote, setTrackingNote] = useState("");
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["farmer-transactions"],
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["farmer-transactions", page],
     queryFn: async () =>
-      (await api.get<PaginatedResponse<TransactionRecord>>("/transactions/"))
-        .data,
+      (
+        await api.get<PaginatedResponse<TransactionRecord>>("/transactions/", {
+          params: { page },
+        })
+      ).data,
   });
 
   const openEditor = (txn: TransactionRecord) => {
@@ -59,6 +63,17 @@ export function FarmerTransactionsPage() {
     onError: (err) => toast.error(extractErrorMessage(err)),
   });
 
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !updateMutation.isPending) {
+        setEditing(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editing, updateMutation.isPending]);
+
   return (
     <AppShell
       title="Sales &amp; Pickup"
@@ -66,6 +81,8 @@ export function FarmerTransactionsPage() {
     >
       {isLoading ? (
         <LoadingState message="Loading transactions..." />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
       ) : !data?.results?.length ? (
         <EmptyState
           icon={<ClipboardList className="h-6 w-6" />}
@@ -137,14 +154,39 @@ export function FarmerTransactionsPage() {
               </CardContent>
             </Card>
           ))}
+          <Pagination
+            page={page}
+            totalCount={data.count}
+            onPageChange={setPage}
+          />
         </div>
       )}
 
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-          <Card className="w-full max-w-lg">
-            <CardHeader>
-              <CardTitle>Update {editing.reference_code}</CardTitle>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!updateMutation.isPending) setEditing(null);
+          }}
+        >
+          <Card
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-txn-title"
+            className="w-full max-w-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle id="edit-txn-title">Update {editing.reference_code}</CardTitle>
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                disabled={updateMutation.isPending}
+                className="rounded-lg p-1 text-brand-muted hover:bg-stone-100"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </CardHeader>
             <CardContent className="space-y-3">
               <Select
@@ -166,12 +208,16 @@ export function FarmerTransactionsPage() {
                 <Input
                   label="Transport Expense (₹)"
                   type="number"
+                  min="0"
+                  step="0.01"
                   value={transportExp}
                   onChange={(e) => setTransportExp(e.target.value)}
                 />
                 <Input
                   label="Other Expenses (₹)"
                   type="number"
+                  min="0"
+                  step="0.01"
                   value={otherExp}
                   onChange={(e) => setOtherExp(e.target.value)}
                 />
@@ -194,12 +240,22 @@ export function FarmerTransactionsPage() {
                 onChange={(e) => setTrackingNote(e.target.value)}
               />
               <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={() => setEditing(null)}>
+                <Button
+                  variant="outline"
+                  disabled={updateMutation.isPending}
+                  onClick={() => setEditing(null)}
+                >
                   Cancel
                 </Button>
                 <Button
                   isLoading={updateMutation.isPending}
-                  onClick={() => updateMutation.mutate()}
+                  onClick={() => {
+                    if (Number(transportExp) < 0 || Number(otherExp) < 0) {
+                      toast.error("Expenses cannot be negative.");
+                      return;
+                    }
+                    updateMutation.mutate();
+                  }}
                 >
                   Save Update
                 </Button>

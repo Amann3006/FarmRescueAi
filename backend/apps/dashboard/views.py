@@ -11,8 +11,9 @@ from apps.accounts.models import User
 from apps.accounts.permissions import IsAdminUserRole, IsBuyer, IsFarmer
 from apps.accounts.serializers import UserSerializer
 from apps.ai_engine.models import StockAnalysis
-from apps.auctions.models import Auction, Bid
+from apps.auctions.models import Auction, AuctionRegistration, Bid
 from apps.auctions.serializers import AuctionSerializer
+from apps.auctions.services import sync_auction_lifecycles
 from apps.stock.models import StockListing
 from apps.stock.serializers import StockListingSerializer
 from apps.transactions.models import Transaction
@@ -47,22 +48,64 @@ class FarmerDashboardView(APIView):
         estimated_unsold_value = Decimal("0.00")
         high_risk_count = 0
         urgency_counts = {"low": 0, "moderate": 0, "high": 0, "critical": 0}
+        rescue_opportunities = []
+
+        active_auction_map = {
+            a.stock_listing_id: a.id
+            for a in auctions.filter(
+                status__in=[
+                    Auction.Status.SCHEDULED,
+                    Auction.Status.LIVE,
+                    Auction.Status.CLOSED,
+                ]
+            )
+        }
 
         for item in listings:
-            latest = item.analyses.order_by("-created_at").first()
+            analyses = list(item.analyses.all())
+            latest = max(analyses, key=lambda a: a.created_at) if analyses else None
             if latest:
                 urgency_counts[latest.urgency_level] = (
                     urgency_counts.get(latest.urgency_level, 0) + 1
                 )
                 if (
-                    latest.urgency_level in ("high", "critical")
+                    (
+                        latest.urgency_level in ("high", "critical")
+                        or latest.unsold_risk_level in ("high", "critical")
+                    )
                     and item.status in (StockListing.Status.ACTIVE, StockListing.Status.UNDER_AUCTION)
                 ):
                     high_risk_count += 1
+                if item.status in (
+                    StockListing.Status.ACTIVE,
+                    StockListing.Status.UNDER_AUCTION,
+                    StockListing.Status.DRAFT,
+                ):
+                    rescue_opportunities.append(
+                        {
+                            "listing_id": item.id,
+                            "crop_name": item.crop_name,
+                            "quantity": str(item.quantity),
+                            "unit": item.unit,
+                            "quantity_in_kg": str(item.quantity_in_kg),
+                            "status": item.status,
+                            "urgency_level": latest.urgency_level,
+                            "urgency_score": latest.urgency_score,
+                            "unsold_risk_level": latest.unsold_risk_level,
+                            "unsold_risk_score": latest.unsold_risk_score,
+                            "recommended_action": latest.recommended_action,
+                            "recommended_action_label": latest.recommended_action_label,
+                            "active_auction_id": active_auction_map.get(item.id),
+                        }
+                    )
             if item.status in (StockListing.Status.ACTIVE, StockListing.Status.UNDER_AUCTION):
                 estimated_unsold_value += Decimal(item.quantity_in_kg) * Decimal(
                     item.expected_price_per_kg
                 )
+
+        rescue_opportunities.sort(
+            key=lambda x: (x["unsold_risk_score"], x["urgency_score"]), reverse=True
+        )
 
         rescued_kg = sold_listings.aggregate(total=Sum("quantity_in_kg"))["total"] or Decimal("0.00")
         total_listed_kg = listings.aggregate(total=Sum("quantity_in_kg"))["total"] or Decimal("0.00")
@@ -110,6 +153,7 @@ class FarmerDashboardView(APIView):
                         status__in=[Transaction.Status.COMPLETED, Transaction.Status.CANCELLED]
                     ).count(),
                 },
+                "rescue_opportunities": rescue_opportunities[:5],
                 "charts": {
                     "stock_by_crop": [
                         {
@@ -141,6 +185,7 @@ class BuyerDashboardView(APIView):
     permission_classes = [IsBuyer]
 
     def get(self, request):
+        sync_auction_lifecycles()
         bids = Bid.objects.filter(buyer__user=request.user).select_related(
             "auction__stock_listing"
         )
@@ -163,6 +208,75 @@ class BuyerDashboardView(APIView):
             .order_by("-total_spend")[:8]
         )
 
+        buyer_profile = getattr(request.user, "buyer_profile", None)
+        pref_terms = []
+        if buyer_profile:
+            pref_terms.extend([str(c).lower() for c in (buyer_profile.preferred_crops or []) if c])
+            pref_terms.extend(
+                [
+                    r.crop_name.lower()
+                    for r in buyer_profile.requirements.filter(is_active=True)
+                ]
+            )
+
+        open_auctions = (
+            Auction.objects.filter(
+                status__in=[Auction.Status.LIVE, Auction.Status.SCHEDULED],
+                stock_listing__is_flagged=False,
+            )
+            .select_related("stock_listing")
+            .prefetch_related("stock_listing__analyses", "registrations")
+            .order_by("end_time")[:20]
+        )
+        registered_ids = set()
+        if buyer_profile:
+            registered_ids = set(
+                AuctionRegistration.objects.filter(
+                    buyer=buyer_profile,
+                    status=AuctionRegistration.Status.APPROVED,
+                ).values_list("auction_id", flat=True)
+            )
+
+        opportunities = []
+        for auc in open_auctions:
+            crop_l = auc.stock_listing.crop_name.lower()
+            is_pref = (
+                any(t in crop_l or crop_l in t for t in pref_terms)
+                if pref_terms
+                else True
+            )
+            analyses = list(auc.stock_listing.analyses.all())
+            latest = max(analyses, key=lambda a: a.created_at) if analyses else None
+            opportunities.append(
+                {
+                    "auction_id": auc.id,
+                    "stock_listing_id": auc.stock_listing_id,
+                    "crop_name": auc.stock_listing.crop_name,
+                    "quantity_in_kg": str(auc.stock_listing.quantity_in_kg),
+                    "district": auc.stock_listing.district,
+                    "state": auc.stock_listing.state,
+                    "status": auc.status,
+                    "status_display": auc.get_status_display(),
+                    "starting_bid_per_kg": str(auc.starting_bid_per_kg),
+                    "current_highest_bid_per_kg": str(auc.current_highest_bid_per_kg)
+                    if auc.current_highest_bid_per_kg
+                    else None,
+                    "start_time": auc.start_time.isoformat(),
+                    "registration_deadline": auc.registration_deadline.isoformat()
+                    if auc.registration_deadline
+                    else None,
+                    "end_time": auc.end_time.isoformat(),
+                    "is_registered": auc.id in registered_ids,
+                    "urgency_level": latest.urgency_level if latest else None,
+                    "unsold_risk_score": latest.unsold_risk_score if latest else None,
+                    "is_preferred_crop": is_pref,
+                }
+            )
+        opportunities.sort(
+            key=lambda o: (o["is_preferred_crop"], o["unsold_risk_score"] or 0),
+            reverse=True,
+        )
+
         return Response(
             {
                 "summary": {
@@ -181,6 +295,7 @@ class BuyerDashboardView(APIView):
                         status__in=[Transaction.Status.COMPLETED, Transaction.Status.CANCELLED]
                     ).count(),
                 },
+                "auction_opportunities": opportunities[:6],
                 "charts": {
                     "spend_by_crop": [
                         {
@@ -274,7 +389,14 @@ class AdminUsersManageView(APIView):
 
     def patch(self, request):
         user_id = request.data.get("user_id")
-        target = get_object_or_404(User, id=user_id)
+        try:
+            user_id_int = int(user_id)
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "A valid integer user_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target = get_object_or_404(User, id=user_id_int)
         if target == request.user and request.data.get("is_suspended"):
             return Response(
                 {"detail": "You cannot suspend your own admin account."},
@@ -295,7 +417,7 @@ class AdminListingsModerateView(APIView):
     def get(self, request):
         qs = StockListing.objects.select_related(
             "farmer__user", "category"
-        ).prefetch_related("images")
+        ).prefetch_related("images", "analyses", "auctions")
         flagged_only = request.query_params.get("flagged")
         if flagged_only == "true":
             qs = qs.filter(is_flagged=True)
@@ -305,12 +427,25 @@ class AdminListingsModerateView(APIView):
 
     def patch(self, request):
         listing_id = request.data.get("listing_id")
-        listing = get_object_or_404(StockListing, id=listing_id)
+        try:
+            listing_id_int = int(listing_id)
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "A valid integer listing_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        listing = get_object_or_404(StockListing, id=listing_id_int)
         if "is_flagged" in request.data:
             listing.is_flagged = bool(request.data["is_flagged"])
             listing.flag_reason = request.data.get("flag_reason", "")
         if "status" in request.data:
-            listing.status = request.data["status"]
+            new_status = request.data["status"]
+            if new_status not in StockListing.Status.values:
+                return Response(
+                    {"detail": f"Invalid listing status '{new_status}'."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            listing.status = new_status
         listing.save()
         return Response(
             StockListingSerializer(listing, context={"request": request}).data
@@ -321,7 +456,9 @@ class AdminAuctionsMonitorView(APIView):
     permission_classes = [IsAdminUserRole]
 
     def get(self, request):
-        qs = Auction.objects.select_related("stock_listing", "farmer__user", "winning_bid__buyer")
+        qs = Auction.objects.select_related(
+            "stock_listing", "stock_listing__farmer__user", "farmer__user", "winning_bid__buyer", "transaction"
+        ).prefetch_related("stock_listing__images", "stock_listing__analyses")
         return Response(
             AuctionSerializer(qs[:100], many=True, context={"request": request}).data
         )

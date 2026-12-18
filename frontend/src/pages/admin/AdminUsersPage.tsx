@@ -7,14 +7,14 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Select } from "@/components/ui/Input";
-import { LoadingState } from "@/components/ui/States";
+import { ErrorState, LoadingState } from "@/components/ui/States";
 import type { User } from "@/types";
 
 export function AdminUsersPage() {
   const qc = useQueryClient();
   const [roleFilter, setRoleFilter] = useState("");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-users", roleFilter],
     queryFn: async () =>
       (
@@ -59,6 +59,8 @@ export function AdminUsersPage() {
     >
       {isLoading ? (
         <LoadingState message="Loading platform users..." />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
       ) : (
         <div className="space-y-3">
           {(data || []).map((u) => (

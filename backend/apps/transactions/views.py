@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from apps.accounts.permissions import IsActiveNonSuspended
 from apps.notifications.models import Notification, create_notification
 
 from .models import Delivery, Transaction
@@ -11,7 +12,7 @@ from .serializers import TransactionSerializer, TransactionStatusUpdateSerialize
 
 class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = TransactionSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsActiveNonSuspended]
     filterset_fields = ["status"]
     search_fields = ["reference_code", "stock_listing__crop_name", "buyer__business_name"]
 
@@ -43,11 +44,18 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
         data = serializer.validated_data
 
         new_status = data.get("status")
-        if new_status:
-            if txn.status == Transaction.Status.CANCELLED and not is_admin:
-                raise ValidationError("Cancelled transactions cannot be modified.")
+        if new_status and new_status != txn.status:
+            if (
+                txn.status in (Transaction.Status.CANCELLED, Transaction.Status.COMPLETED)
+                and not is_admin
+            ):
+                raise ValidationError(
+                    f"{txn.get_status_display()} transactions cannot be modified."
+                )
             if new_status == Transaction.Status.COMPLETED and not (is_owner_farmer or is_admin):
                 raise PermissionDenied("Only the farmer or admin can mark a transaction completed.")
+            if new_status == Transaction.Status.CANCELLED and not is_admin:
+                raise PermissionDenied("Only an administrator can cancel a finalized transaction.")
             txn.status = new_status
 
         for field in (

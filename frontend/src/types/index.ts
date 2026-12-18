@@ -108,6 +108,10 @@ export interface StockAnalysis {
   stock_listing: number;
   urgency_level: "low" | "moderate" | "high" | "critical";
   urgency_score: number;
+  unsold_risk_score?: number;
+  unsold_risk_level?: "low" | "moderate" | "high" | "critical";
+  recommended_action?: string;
+  recommended_action_label?: string;
   spoilage_risk_summary: string;
   recommended_selling_priority: string;
   suggested_price_min: string;
@@ -118,6 +122,16 @@ export interface StockAnalysis {
   analysis_source: "gemini_ai" | "rule_based_fallback";
   is_ai_generated: boolean;
   weather_context: Record<string, unknown>;
+  market_demand_context?: {
+    relevant_buyers_count?: number;
+    local_buyers_count?: number;
+    food_processor_count?: number;
+    active_requirement_matches?: number;
+    capacity_fit_buyers?: number;
+    total_matching_capacity_kg?: number;
+    asking_vs_mandi_pct?: number | null;
+    mandi_modal_price_per_kg?: string | null;
+  };
   created_at: string;
 }
 
@@ -384,11 +398,19 @@ export interface Auction {
   current_highest_bid_per_kg: string | null;
   bid_count: number;
   start_time: string;
+  registration_deadline?: string | null;
   end_time: string;
+  require_verified_buyer?: boolean;
   status: "scheduled" | "live" | "closed" | "accepted" | "cancelled";
   status_display: string;
   winning_bid: number | null;
   winning_buyer_name: string | null;
+  winning_bid_amount_per_kg?: string | null;
+  winning_bid_total_amount?: string | null;
+  highest_eligible_bid_id?: number | null;
+  registrations_count?: number;
+  is_registered?: boolean;
+  can_register?: boolean;
   transaction_id: number | null;
   bids?: Bid[];
   created_at: string;
